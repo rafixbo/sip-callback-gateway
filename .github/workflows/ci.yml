@@ -1,0 +1,19 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+      - name: Vet and test engine
+        working-directory: engine-go
+        run: |
+          go vet ./...
+          go test ./...
+      - name: Vet forwarder and relay
+        run: |
+          (cd forwarder && go vet ./...)
+          (cd relay && go vet ./...)

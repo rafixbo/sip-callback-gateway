@@ -1,0 +1,16 @@
+.env
+*.env
+!config.example.env
+node_modules/
+.next/
+out/
+paneldist/_next/
+*.tgz
+sip-engine
+forwarder-bin
+relay-bin
+data/
+*.json
+!panel-next/package.json
+!panel-next/tsconfig.json
+__pycache__/
