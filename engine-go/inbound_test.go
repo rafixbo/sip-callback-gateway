@@ -58,7 +58,7 @@ func inboundInvite(callID, did string) *SipMessage {
 	return ParseSip([]byte(fmt.Sprintf(
 		"INVITE sip:%s@127.0.0.1 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1:15060;branch=z9hG4bK%s\r\n"+
 			"From: <sip:01700000001@127.0.0.1>;tag=caller%s\r\nTo: <sip:%s@127.0.0.1>\r\n"+
-			"Call-ID: %s@amarip\r\nCSeq: 1 INVITE\r\nContact: <sip:01700000001@127.0.0.1:5060>\r\n"+
+			"Call-ID: %s@provider\r\nCSeq: 1 INVITE\r\nContact: <sip:01700000001@127.0.0.1:5060>\r\n"+
 			"Content-Type: application/sdp\r\nContent-Length: %d\r\n\r\n%s",
 		did, callID, callID, did, callID, len(sdp), sdp)))
 }
@@ -69,7 +69,7 @@ func TestInboundDedicatedBridgeAndHangup(t *testing.T) {
 	prov, usr := ct.to(provAddr), ct.to(userAddr)
 	if len(prov) != 2 || !strings.Contains(string(prov[0]), "100 Trying") ||
 		!strings.Contains(string(prov[1]), "180 Ringing") {
-		t.Fatalf("AmarIP should get 100+180, got %d packets", len(prov))
+		t.Fatalf("SIP provider should get 100+180, got %d packets", len(prov))
 	}
 	if len(usr) != 1 || ParseSip(usr[0]).Method != "INVITE" ||
 		!strings.Contains(string(usr[0]), "From: <sip:01700000001@") {
@@ -94,9 +94,9 @@ func TestInboundDedicatedBridgeAndHangup(t *testing.T) {
 	}
 	if len(prov) != 1 || !strings.Contains(string(prov[0]), "200 OK") ||
 		!strings.Contains(string(prov[0]), "Contact: <sip:09649000002@") {
-		t.Fatalf("AmarIP should get 200 with DID contact, got %v", prov)
+		t.Fatalf("SIP provider should get 200 with DID contact, got %v", prov)
 	}
-	trunkLeg, userLeg := srv.legs["in1@amarip"], srv.legs[userCallID]
+	trunkLeg, userLeg := srv.legs["in1@provider"], srv.legs[userCallID]
 	if trunkLeg == nil || userLeg == nil || trunkLeg.Peer != userLeg || !userLeg.Answered {
 		t.Fatal("inbound legs not bridged")
 	}
@@ -112,7 +112,7 @@ func TestInboundDedicatedBridgeAndHangup(t *testing.T) {
 	bye := ParseSip([]byte(fmt.Sprintf(
 		"BYE sip:09649000002@127.0.0.1 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1:15060;branch=z9hG4bKbye1\r\n"+
 			"From: <sip:01700000001@127.0.0.1>;tag=callerin1\r\nTo: <sip:09649000002@127.0.0.1>;tag=%s\r\n"+
-			"Call-ID: in1@amarip\r\nCSeq: 2 BYE\r\nContent-Length: 0\r\n\r\n", trunkLeg.LocalTag)))
+			"Call-ID: in1@provider\r\nCSeq: 2 BYE\r\nContent-Length: 0\r\n\r\n", trunkLeg.LocalTag)))
 	srv.handleBye(bye, provAddr)
 	usr = ct.to(userAddr)
 	if len(usr) != 1 || ParseSip(usr[0]).Method != "BYE" {
@@ -156,7 +156,7 @@ func TestInboundOfflineAndSharedDID(t *testing.T) {
 }
 
 func TestInboundRejectCancelTimeout(t *testing.T) {
-	// user rejects 486 -> relayed to AmarIP, legs cleaned, channel freed
+	// user rejects 486 -> relayed to SIP provider, legs cleaned, channel freed
 	srv, ct := inboundServer(t, true)
 	srv.handleInvite(inboundInvite("in4", "09649000002"), provAddr)
 	userInv := ParseSip(ct.to(userAddr)[0])
@@ -169,20 +169,20 @@ func TestInboundRejectCancelTimeout(t *testing.T) {
 	srv.handleResponse(rej, userAddr)
 	prov := ct.to(provAddr)
 	if len(prov) != 1 || !strings.Contains(string(prov[0]), "486 Busy Here") {
-		t.Fatalf("reject should relay 486 to AmarIP, got %v", prov)
+		t.Fatalf("reject should relay 486 to SIP provider, got %v", prov)
 	}
 	if len(srv.legs) != 0 || srv.trunks[0].Active != 0 {
 		t.Fatal("legs/channel not cleaned after reject")
 	}
 
-	// caller CANCEL while ringing -> CANCEL to phone, 487 to AmarIP
+	// caller CANCEL while ringing -> CANCEL to phone, 487 to SIP provider
 	srv, ct = inboundServer(t, true)
 	srv.handleInvite(inboundInvite("in5", "09649000002"), provAddr)
 	ct.clear()
 	cancel := ParseSip([]byte(
 		"CANCEL sip:09649000002@127.0.0.1 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1:15060;branch=z9hG4bKin5\r\n" +
 			"From: <sip:01700000001@127.0.0.1>;tag=callerin5\r\nTo: <sip:09649000002@127.0.0.1>\r\n" +
-			"Call-ID: in5@amarip\r\nCSeq: 1 CANCEL\r\nContent-Length: 0\r\n\r\n"))
+			"Call-ID: in5@provider\r\nCSeq: 1 CANCEL\r\nContent-Length: 0\r\n\r\n"))
 	srv.handleCancel(cancel, provAddr)
 	usr, prov := ct.to(userAddr), ct.to(provAddr)
 	if len(usr) != 1 || ParseSip(usr[0]).Method != "CANCEL" {
@@ -203,7 +203,7 @@ func TestInboundRejectCancelTimeout(t *testing.T) {
 		}
 	}
 
-	// no answer -> 480 to AmarIP, CANCEL to phone
+	// no answer -> 480 to SIP provider, CANCEL to phone
 	old := inboundRingTimeout
 	inboundRingTimeout = 150 * time.Millisecond
 	defer func() { inboundRingTimeout = old }()
@@ -295,7 +295,7 @@ func TestInboundRingGroupFirstAnswerWins(t *testing.T) {
 	if len(inv2) != 1 || ParseSip(inv2[0]).Method != "INVITE" {
 		t.Fatalf("bob should ring simultaneously, got %v", inv2)
 	}
-	// bob answers first: user1 gets CANCEL, AmarIP gets 200.
+	// bob answers first: user1 gets CANCEL, SIP provider gets 200.
 	ct.clear()
 	srv.handleResponse(inboundAnswer(ParseSip(inv2[0]), "bob"), user2Addr)
 	loser := ct.to(userAddr)
@@ -304,9 +304,9 @@ func TestInboundRingGroupFirstAnswerWins(t *testing.T) {
 	}
 	prov := ct.to(provAddr)
 	if len(prov) != 1 || !strings.Contains(string(prov[0]), "200 OK") {
-		t.Fatalf("AmarIP should get 200, got %v", prov)
+		t.Fatalf("SIP provider should get 200, got %v", prov)
 	}
-	trunkLeg := srv.legs["grp1@amarip"]
+	trunkLeg := srv.legs["grp1@provider"]
 	if trunkLeg == nil || trunkLeg.Peer == nil || trunkLeg.Peer.RemoteUser != "bob" || !trunkLeg.Answered {
 		t.Fatal("winner not bridged")
 	}

@@ -383,7 +383,7 @@ export default function Page() {
 
   // trunk form
   const [tName, setTName] = useState("");
-  const [thost, setThost] = useState("amarip.net");
+  const [thost, setThost] = useState("provider.example.com");
   const [tuser, setTuser] = useState("");
   const [tpass, setTpass] = useState("");
   const [tmax, setTmax] = useState(2);
@@ -487,7 +487,7 @@ export default function Page() {
   };
 
   const openAddTrunk = () => {
-    setTName(""); setThost("amarip.net"); setTuser(""); setTpass("");
+    setTName(""); setThost("provider.example.com"); setTuser(""); setTpass("");
     setTmax(2); setTenabled(true); setTapiuser(""); setTapipass(""); setTerr("");
     setTrunkDialog({ mode: "add" });
   };
@@ -1150,6 +1150,32 @@ export default function Page() {
       case "dashboard":
         return (
           <Stack spacing={3}>
+            {(trunks.length === 0 || users.length === 0) && (
+              <Card><CardContent>
+                <Typography variant="h6" fontWeight={800}>Setup wizard</Typography>
+                <Typography color="text.secondary" sx={{ mb: 2 }}>Everything is done here in the panel — no command line needed after the one install paste.</Typography>
+                <Stack spacing={1.5}>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <Chip label="1" color="primary" size="small" /><Typography>Admin account — done. Change it anytime in Settings.</Typography>
+                  </Stack>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <Chip label="2" color="primary" size="small" /><Typography>Add your router / SBC — copy the ready command in Settings and paste it on the router once.</Typography>
+                    <Button size="small" variant="outlined" onClick={() => setSection("settings")}>Open Settings</Button>
+                  </Stack>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <Chip label="3" color={trunks.length ? "success" : "primary"} size="small" /><Typography>{trunks.length ? "Trunk added." : "Add your SIP trunk."}</Typography>
+                    <Button size="small" variant="outlined" onClick={() => setSection("trunks")}>Add trunk</Button>
+                  </Stack>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <Chip label="4" color={users.length ? "success" : "primary"} size="small" /><Typography>{users.length ? "Gateway user added." : "Add a gateway user for the SIP app."}</Typography>
+                    <Button size="small" variant="outlined" onClick={() => setSection("users")}>Add user</Button>
+                  </Stack>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <Chip label="5" color="primary" size="small" /><Typography>Sign in on the SIP app with the server address in Settings, then dial 000 to test.</Typography>
+                  </Stack>
+                </Stack>
+              </CardContent></Card>
+            )}
             <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
               {statCard("SIP trunks", trunks.length, `${registered} registered`, 0)}
               {statCard("Gateway users", users.length, `${users.filter((u) => u.registered_from).length} registered`, 1)}
@@ -1755,10 +1781,10 @@ export default function Page() {
             {trunkDialog?.mode === "add" && (
               <>
                 <Divider />
-                <Typography fontWeight={700}>AmarIP balance API (optional)</Typography>
-                <TextField fullWidth label="AmarIP portal API username" value={tapiuser}
+                <Typography fontWeight={700}>SIP provider balance API (optional)</Typography>
+                <TextField fullWidth label="SIP provider portal API username" value={tapiuser}
                   onChange={(e) => setTapiuser(e.target.value)} />
-                <TextField fullWidth label="AmarIP portal API password" type="password" value={tapipass}
+                <TextField fullWidth label="SIP provider portal API password" type="password" value={tapipass}
                   onChange={(e) => setTapipass(e.target.value)} />
               </>
             )}
@@ -1775,16 +1801,16 @@ export default function Page() {
 
       {/* balance API credentials */}
       <Dialog open={!!apiDialog} onClose={() => setApiDialog(null)} fullWidth maxWidth="sm">
-        <DialogTitle>AmarIP balance API for {apiDialog?.sip_user}</DialogTitle>
+        <DialogTitle>SIP provider balance API for {apiDialog?.sip_user}</DialogTitle>
         <DialogContent>
           <Stack spacing={2.5} sx={{ mt: 1 }}>
             <Typography color="text.secondary">
               Portal credentials used by the balance IVR. Requests go through the router BD IP only.
               Leave the username empty to remove the credentials.
             </Typography>
-            <TextField fullWidth label="AmarIP portal API username" value={auser}
+            <TextField fullWidth label="SIP provider portal API username" value={auser}
               onChange={(e) => setAuser(e.target.value)} autoFocus />
-            <TextField fullWidth label="AmarIP portal API password (blank = keep current)" type="password"
+            <TextField fullWidth label="SIP provider portal API password (blank = keep current)" type="password"
               value={apass} onChange={(e) => setApass(e.target.value)} />
           </Stack>
         </DialogContent>

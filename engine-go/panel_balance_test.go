@@ -33,9 +33,9 @@ func TestPanelTrunkBalanceCheckAndStatus(t *testing.T) {
 	p := testPanel(t)
 	en := false // disabled: no REGISTER goroutine in test
 	p.srv.applyTrunks([]trunkConfig{
-		{ID: "t1", SipHost: "amarip.net", SipUser: "09649000001", SipPass: "sip-secret",
+		{ID: "t1", SipHost: "provider.example.com", SipUser: "09649000001", SipPass: "sip-secret",
 			MaxCalls: 2, Enabled: &en, ApiUser: "panel-bal-user", ApiPass: "portal-secret"},
-		{ID: "t2", SipHost: "amarip.net", SipUser: "09649000000", SipPass: "sip-secret",
+		{ID: "t2", SipHost: "provider.example.com", SipUser: "09649000000", SipPass: "sip-secret",
 			MaxCalls: 2, Enabled: &en},
 	})
 	p.sessions["tok"] = time.Now().Add(time.Hour)

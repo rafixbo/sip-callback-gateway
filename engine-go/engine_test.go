@@ -271,7 +271,7 @@ func TestTunnelAdvertisePorts(t *testing.T) {
 	}
 }
 
-// Free-rate numbers (amarip 0 taka) must deduct zero user minutes,
+// Free-rate numbers (provider 0 taka) must deduct zero user minutes,
 // including short codes after NormalizeNumber turns them into +16...
 func TestFreeDest(t *testing.T) {
 	free := []string{"09649000006", "+8809649000006", "09649123456", "+8809649123456", "16247", "+16247", "100", "123", "131"}

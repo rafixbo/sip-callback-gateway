@@ -1,13 +1,14 @@
 package main
 
-// Router UDP forwarder: SIP from frpc goes to AmarIP:5060, and after the
-// SIPMEDIA control packet, RTP goes to the AmarIP media address. All egress uses the BD IP.
+// Router UDP forwarder: SIP from frpc goes to SIP provider:5060, and after the
+// SIPMEDIA control packet, RTP goes to the SIP provider media address. All egress uses the local IP.
 import (
 	"bytes"
 	"io"
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,7 +40,7 @@ func egressIP() string {
 	return publicIP
 }
 
-// balanceProxyHandler forwards only the two AmarIP portal API paths
+// balanceProxyHandler forwards only the two SIP provider portal API paths
 // the balance IVR needs, plus GET /egress-ip which fetches the
 // router public IP from ipify so the panel can show exactly which
 // IP balance checks egress from. Anything else is refused: this is
@@ -97,8 +98,8 @@ func balanceProxyHandlerWithEgress(upstream, egressURL string) http.HandlerFunc 
 			}
 		}
 		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36")
-		req.Header.Set("Origin", "https://amarip.net")
-		req.Header.Set("Referer", "https://amarip.net/")
+		req.Header.Set("Origin", envOr("PROVIDER_API_BASE", "https://provider.example.com"))
+		req.Header.Set("Referer", envOr("PROVIDER_API_BASE", "https://provider.example.com")+"/")
 		resp, err := client.Do(req)
 		if err != nil {
 			http.Error(w, "upstream error", http.StatusBadGateway)
@@ -130,9 +131,11 @@ func balanceProxyHandlerWithEgress(upstream, egressURL string) http.HandlerFunc 
 	}
 }
 
+func envOr(k, d string) string { if v := os.Getenv(k); v != "" { return v }; return d }
+
 func main() {
 	// Balance API proxy: frpc http proxy (customDomains balance.local)
-	// lands here; egress is the router BD IP.
+	// lands here; egress is the router local IP.
 	go func() {
 		ln, err := net.Listen("tcp", "127.0.0.1:18080")
 		if err != nil {
@@ -140,20 +143,22 @@ func main() {
 			return
 		}
 		log.Printf("balance proxy on 127.0.0.1:18080")
-		http.Serve(ln, balanceProxyHandler("https://amarip.net"))
+		http.Serve(ln, balanceProxyHandler(envOr("PROVIDER_API_BASE", "https://provider.example.com")))
 	}()
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: 15060})
 	if err != nil {
 		log.Fatal(err)
 	}
-	amarip := &net.UDPAddr{IP: net.ParseIP("103.170.231.10"), Port: 5060}
+	providerHost := envOr("PROVIDER_HOST", "provider.example.com")
+	providerIP := net.ParseIP(envOr("PROVIDER_IP", "203.0.113.20"))
+	provider := &net.UDPAddr{IP: providerIP, Port: 5060}
 	// NAT keepalive: credential-free OPTIONS every 25s keeps the router
 	// CGNAT mapping for inbound INVITEs alive.
 	go func() {
 		for {
 			time.Sleep(25 * time.Second)
-			ping := "OPTIONS sip:amarip.net SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1:15060;branch=z9hG4bK-keepalive\r\nMax-Forwards: 70\r\nFrom: <sip:probe@amarip.net>;tag=keepalive\r\nTo: <sip:probe@amarip.net>\r\nCall-ID: keepalive@forwarder\r\nCSeq: 1 OPTIONS\r\nContact: <sip:probe@127.0.0.1:15060>\r\nContent-Length: 0\r\n\r\n"
-			conn.WriteToUDP([]byte(ping), amarip)
+			ping := "OPTIONS sip:" + providerHost + " SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1:15060;branch=z9hG4bK-keepalive\r\nMax-Forwards: 70\r\nFrom: <sip:probe@" + providerHost + ">;tag=keepalive\r\nTo: <sip:probe@" + providerHost + ">\r\nCall-ID: keepalive@forwarder\r\nCSeq: 1 OPTIONS\r\nContact: <sip:probe@127.0.0.1:15060>\r\nContent-Length: 0\r\n\r\n"
+			conn.WriteToUDP([]byte(ping), provider)
 		}
 	}()
 	var mu sync.Mutex
@@ -167,7 +172,7 @@ func main() {
 		}
 		data := append([]byte{}, buf[:n]...)
 		mu.Lock()
-		if src.Port == 5060 && src.IP.Equal(amarip.IP) {
+		if src.Port == 5060 && src.IP.Equal(provider.IP) {
 			if client != nil {
 				conn.WriteToUDP(data, client)
 			}
@@ -198,8 +203,8 @@ func main() {
 				conn.WriteToUDP(data, media)
 			}
 		} else {
-			// Hide the Serv00 IP in every SIP packet: portal/CDR must
-			// show only the router BD IP, media included.
+			// Hide the server IP in every SIP packet: portal/CDR must
+			// show only the router local IP, media included.
 			if ip := egressIP(); ip != "" {
 				data = bytes.ReplaceAll(data,
 					[]byte("203.0.113.10:5060"), []byte(ip+":15060"))
@@ -208,7 +213,7 @@ func main() {
 				data = bytes.ReplaceAll(data,
 					[]byte("m=audio 5060"), []byte("m=audio 15060"))
 			}
-			conn.WriteToUDP(data, amarip)
+			conn.WriteToUDP(data, provider)
 		}
 		mu.Unlock()
 	}

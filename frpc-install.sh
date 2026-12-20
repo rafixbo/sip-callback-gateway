@@ -1,5 +1,5 @@
 #!/bin/sh
-# SIP relay client (frpc) router install - outside IPv4 via the Serv00 relay.
+# SIP relay client (frpc) router install - outside IPv4 via the server relay.
 # Usage: wget -O - https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/frpc-install.sh | sh -s -- SERVER_IP FRP_TOKEN [PANEL_URL]
 # Legacy form also works: sh -s -- FRP_TOKEN (uses default server)
 set -e
@@ -78,5 +78,5 @@ chmod +x /etc/init.d/sip-relay
 /etc/init.d/sip-relay start
 sleep 3
 echo "== Relay client live =="
-echo "Router is now only the BD exit relay; engine and panel run on Serv00"
+echo "Router is now only the local exit relay; engine and panel run on server"
 logread 2>/dev/null | grep -i frpc | tail -n 5 || true

@@ -22,7 +22,7 @@ func TestParseBalanceAndToken(t *testing.T) {
 	}
 }
 
-func TestFetchAmaripBalanceViaProxy(t *testing.T) {
+func TestFetchProviderBalanceViaProxy(t *testing.T) {
 	var sawHost, sawAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sawHost = r.Host
@@ -42,7 +42,7 @@ func TestFetchAmaripBalanceViaProxy(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	b, err := fetchAmaripBalance(srv.URL, "0964", "secret")
+	b, err := fetchProviderBalance(srv.URL, "0964", "secret")
 	if err != nil || b != 42.5 {
 		t.Fatalf("fetch %v %v", b, err)
 	}
@@ -137,11 +137,11 @@ func TestFetchBalanceTokenCacheAndRetry(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	b, err := fetchAmaripBalance(srv.URL, "cache-user", "secret")
+	b, err := fetchProviderBalance(srv.URL, "cache-user", "secret")
 	if err != nil || b != 7.25 {
 		t.Fatalf("retry fetch %v %v", b, err)
 	}
-	if _, err := fetchAmaripBalance(srv.URL, "cache-user", "secret"); err != nil {
+	if _, err := fetchProviderBalance(srv.URL, "cache-user", "secret"); err != nil {
 		t.Fatal(err)
 	}
 	if logins != 1 {
@@ -168,7 +168,7 @@ func TestBalanceCacheFresh(t *testing.T) {
 		t.Fatal("unexpected cache hit")
 	}
 	// Cached fetch must not hit the network at all.
-	bal, err := fetchAmaripBalance("http://127.0.0.1:1", "cache-test-user", "x")
+	bal, err := fetchProviderBalance("http://127.0.0.1:1", "cache-test-user", "x")
 	if err != nil || bal != 7.25 {
 		t.Fatalf("cached fetch bal=%v err=%v", bal, err)
 	}

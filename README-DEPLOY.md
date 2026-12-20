@@ -12,7 +12,7 @@ PortSIP user ──UDP 5060──> Engine + Panel (server, any country)
                         Router / SBC (trunk country, BD IP)
                               │  SIP + RTP + balance API
                               ▼
-                        AmarIP (amarip.net, UDP 5060)
+                        SIP provider (provider.example.com, UDP 5060)
 ```
 
 - **Server** runs the Go engine (SIP registrar/gateway, IVR, balance cache)
@@ -57,9 +57,9 @@ auto-reconnect. The panel Settings page shows this command ready to copy.
 
 ## 3. Panel setup
 
-1. **Trunks → Add trunk**: name, host `amarip.net`, SIP username/password,
+1. **Trunks → Add trunk**: name, host `provider.example.com`, SIP username/password,
    max concurrent calls. Status turns **Registered** when the relay is up.
-2. **Trunk → API button**: AmarIP portal username/password for balance
+2. **Trunk → API button**: SIP provider portal username/password for balance
    checks (fetched only through the router IP; panel shows the exact
    **Balance check IP**).
 3. **Gateway users → Add user**: username/password for PortSIP, minute

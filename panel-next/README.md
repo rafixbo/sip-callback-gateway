@@ -15,7 +15,7 @@ npm run dev   # http://localhost:3000 (API proxy: run Flask on :5000 too)
 For local dev, add to `next.config.js` a rewrite to `http://localhost:5000`
 if you want the dev server to reach the Flask API.
 
-## Build (static export — what Heroku serves)
+## Build (static export — what the server serves)
 
 ```bash
 cd panel-next
@@ -24,7 +24,7 @@ rm -rf ../panel/static-next && cp -r out ../panel/static-next
 ```
 
 Flask (`panel/app.py`) serves `panel/static-next/` at `/`. The classic Jinja
-panel stays at `/classic-ui`. No Node buildpack needed on Heroku — the built
+panel stays at `/classic-ui`. No Node buildpack needed on the server — the built
 files are committed in the repo.
 
 ## Pages (single-page dashboard)
@@ -33,5 +33,5 @@ files are committed in the repo.
 - Egress IP card: IP + country + BD badge → `/api/status`
 - Call 2 numbers: A + B → `/api/call-two` (BD gate: egress BD na hole button
   bondho, server-o refuse kore)
-- SIP trunk form (amarip.net) → `/api/save`, Check SIP → `/api/check-sip`
+- SIP trunk form (provider.example.com) → `/api/save`, Check SIP → `/api/check-sip`
 - Callback log → `/api/status` (log field)

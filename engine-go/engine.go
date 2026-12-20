@@ -38,12 +38,12 @@ type Config struct {
 	GwSipPort       int // tunnel mode: external SIP port advertised to gateway users (0 = LocalPort)
 	GwRtpPort       int // tunnel mode: external RTP port advertised in SDP (0 = actual local port)
 	RtpMax          int
-	RtpPorts        []int  // reserved-port pool (Serv00): cycle these exact RTP ports
+	RtpPorts        []int  // reserved-port pool (server): cycle these exact RTP ports
 	TrunkProxy      string // host:port UDP relay for trunk signaling (BD egress via router)
 	PanelPort       int
-	SharedRTP       bool   // RTP demuxed on the SIP socket (Serv00 3-port limit)
+	SharedRTP       bool   // RTP demuxed on the SIP socket (server 3-port limit)
 	PanelUnix       string // panel unix socket path
-	TrunkMediaProxy string // host:port for trunk RTP relay (AmarIP media needs a BD IP)
+	TrunkMediaProxy string // host:port for trunk RTP relay (SIP provider media needs a local IP)
 	Allowed         map[string]bool
 }
 
@@ -64,8 +64,8 @@ type Trunk struct {
 	// attempts get no response. While it is set, no REGISTER is sent;
 	// health is probed with OPTIONS at most once a minute.
 	RelayOffline bool
-	ApiUser      string // AmarIP portal API username (balance IVR)
-	ApiPass      string // AmarIP portal API password; never logged/returned
+	ApiUser      string // SIP provider portal API username (balance IVR)
+	ApiPass      string // SIP provider portal API password; never logged/returned
 
 	regMisses           int
 	regAuthName         string
@@ -127,7 +127,7 @@ type Leg struct {
 	Inbound         bool                       // inbound dedicated-trunk call (user leg): no minute deduction
 	Ivr             bool                       // local IVR leg: watchdog silence cut exempt
 	Branch          string                     // INVITE branch (inbound user leg, for CANCEL/ACK)
-	Acked           bool                       // inbound trunk leg: AmarIP ACKed our 200 OK
+	Acked           bool                       // inbound trunk leg: SIP provider ACKed our 200 OK
 	AnswerSDP       []byte                     // inbound trunk leg: SDP sent in 200 OK (retransmit)
 	InboundGroup    *inboundGroup              // ring group this leg belongs to, if any
 	inboundDone     bool                       // ring-group leg finalized (group.mu)
@@ -320,7 +320,7 @@ func resolveAddr(host string, port int) *net.UDPAddr {
 }
 
 // trunkAddr: trunk signaling destination. With TRUNK_PROXY set, traffic
-// goes through the router relay so AmarIP sees a BD IP; URI/From keep
+// goes through the router relay so SIP provider sees a local IP; URI/From keep
 // the real trunk host.
 func (s *Server) trunkAddr(host string, port int) *net.UDPAddr {
 	if s.cfg.TrunkProxy != "" {
@@ -1332,13 +1332,13 @@ func (s *Server) sendByeAuth(leg *Leg, authHeader, name string) {
 	if addr == nil && leg.Trunk != nil {
 		addr = s.trunkAddr(leg.Trunk.Host, leg.Trunk.Port)
 	}
-	// Dual destination for trunk legs (reference-proven on AmarIP):
+	// Dual destination for trunk legs (reference-proven on SIP provider):
 	// dialog address AND trunk server address via the relay proxy.
-	// Direct-to-Contact from Serv00 would expose the Poland IP and
+	// Direct-to-Contact from server would expose the server IP and
 	// fail the BD-IP gate, so the second copy goes through the proxy.
 	dests := []*net.UDPAddr{addr}
 	// Only trunk-side legs get the second copy. A gateway-user/IVR
-	// BYE copied to AmarIP earns an Asterisk "400 Malformed topmost
+	// BYE copied to SIP provider earns an Asterisk "400 Malformed topmost
 	// Via header" which cleared the pending entry and stopped BYE
 	// retransmission to the phone, so auto-cut never landed.
 	if leg.Trunk != nil && leg.Kind != "gateway-user" {
@@ -1613,8 +1613,8 @@ func (s *Server) sendAck(msg *SipMessage, pend *Pend, addr *net.UDPAddr) {
 	s.transport.Send(req, addr)
 }
 
-// attachMediaProxy routes trunk RTP through the router relay so AmarIP
-// media sees a BD IP, and tells the forwarder the media target.
+// attachMediaProxy routes trunk RTP through the router relay so SIP provider
+// media sees a local IP, and tells the forwarder the media target.
 func (s *Server) attachMediaProxy(rtp *RTPSession, remoteIP string, remotePort int) {
 	if s.cfg.TrunkMediaProxy == "" || s.conn == nil {
 		return
@@ -1857,7 +1857,7 @@ func (s *Server) handleResponse(msg *SipMessage, addr *net.UDPAddr) {
 	}
 }
 
-// freeDest: AmarIP 0-taka prefixes; no user minutes are deducted.
+// freeDest: SIP provider 0-taka prefixes; no user minutes are deducted.
 // dest arrives after NormalizeNumber, so short codes appear as
 // "+16..." / "+100"; both forms must be checked.
 func freeDest(dest string) bool {

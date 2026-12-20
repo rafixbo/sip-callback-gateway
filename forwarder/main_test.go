@@ -39,7 +39,7 @@ func TestBalanceProxyEgressIP(t *testing.T) {
 		w.Write([]byte("198.51.100.21"))
 	}))
 	defer egress.Close()
-	h := balanceProxyHandlerWithEgress("https://amarip.net", egress.URL)
+	h := balanceProxyHandlerWithEgress("https://provider.example.com", egress.URL)
 	req := httptest.NewRequest("GET", "/egress-ip", nil)
 	rec := httptest.NewRecorder()
 	h(rec, req)

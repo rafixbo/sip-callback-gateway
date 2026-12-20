@@ -114,7 +114,7 @@ small{color:var(--muted)}
 const {createApp} = Vue;
 createApp({
 data(){return{logged:false,user:'admin',pw:'',lerr:'',trunks:[],users:[],
- thost:'amarip.net',tuser:'',tpass:'',tmax:2,terr:'',calls:[],cdr:[],
+ thost:'provider.example.com',tuser:'',tpass:'',tmax:2,terr:'',calls:[],cdr:[],
  uname:'',upass:'',umaxmin:0,umaxconc:0,uerr:'',timer:null}},
 computed:{activeCalls(){return this.trunks.reduce((a,t)=>a+(t.active||0),0)}},
 methods:{

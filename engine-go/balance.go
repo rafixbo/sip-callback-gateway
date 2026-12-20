@@ -1,13 +1,13 @@
 package main
 
-// AmarIP balance IVR: a gateway user dials the balance code (default
+// SIP provider balance IVR: a gateway user dials the balance code (default
 // 000), the engine answers locally (no trunk call, no minutes deducted),
-// fetches the balance from the AmarIP portal API and speaks it.
+// fetches the balance from the SIP provider portal API and speaks it.
 //
-// The API request MUST egress via the router BD IP, never the Serv00
-// Poland IP. Path: engine -> frps vhost (127.0.0.1:7530, Host
+// The API request MUST egress via the router local IP, never the server
+// server IP. Path: engine -> frps vhost (127.0.0.1:7530, Host
 // balance.local) -> frpc http proxy on the router -> forwarder HTTP
-// proxy on 127.0.0.1:18080 -> https://amarip.net. Credentials and the
+// proxy on 127.0.0.1:18080 -> https://provider.example.com. Credentials and the
 // bearer token are never logged.
 
 import (
@@ -105,7 +105,7 @@ func (s *Server) pickBalanceTrunk(u GwUser) *Trunk {
 	return nil
 }
 
-// parseBalance extracts the balance from an AmarIP /api/clients/me body.
+// parseBalance extracts the balance from an SIP provider /api/clients/me body.
 func parseBalance(data []byte) (float64, error) {
 	var body struct {
 		Balance *float64 `json:"balance"`
@@ -165,7 +165,7 @@ func parseToken(data []byte) (string, error) {
 	return body.Token, nil
 }
 
-// Token cache: AmarIP JWTs live about a day; caching avoids a login
+// Token cache: SIP provider JWTs live about a day; caching avoids a login
 // round-trip (and its latency) on every 000 call.
 type cachedToken struct {
 	token string
@@ -209,7 +209,7 @@ func trunkBalanceInfo(apiUser string) (interface{}, string, string) {
 
 // Balance egress IP: fetched through the same router proxy
 // (GET /egress-ip -> forwarder -> https://api.ipify.org from the
-// router), so the panel shows exactly which IP AmarIP sees for
+// router), so the panel shows exactly which IP SIP provider sees for
 // balance checks. Cached 5 minutes.
 var (
 	egressMu      sync.Mutex
@@ -282,7 +282,7 @@ func storeBalanceError(apiUser string, err error) {
 // (panel Check balance button), bypassing the cache.
 func refreshTrunkBalance(apiUser, apiPass string) (float64, error) {
 	fetchBalanceEgressIP(balanceProxyBase())
-	bal, err := fetchAmaripBalanceLive(balanceProxyBase(), apiUser, apiPass)
+	bal, err := fetchProviderBalanceLive(balanceProxyBase(), apiUser, apiPass)
 	if err == nil {
 		storeBalanceCache(apiUser, bal)
 		storeBalanceError(apiUser, nil)
@@ -331,7 +331,7 @@ func (s *Server) prefetchBalancesLoop() {
 			}
 		}
 		for _, c := range creds {
-			if bal, err := fetchAmaripBalanceLive(balanceProxyBase(), c.user, c.pass); err == nil {
+			if bal, err := fetchProviderBalanceLive(balanceProxyBase(), c.user, c.pass); err == nil {
 				storeBalanceCache(c.user, bal)
 				storeBalanceError(c.user, nil)
 				log.Printf("Balance prefetch ok for trunk api user")
@@ -426,35 +426,35 @@ func balanceMeRequest(client *http.Client, url, token string) (int, float64, err
 	return resp.StatusCode, bal, perr
 }
 
-// fetchAmaripBalance logs in (cached token when valid) and reads the
+// fetchProviderBalance logs in (cached token when valid) and reads the
 // balance through the router proxy, retrying once on failure.
 // base is injectable for tests. Secrets are never logged.
-func fetchAmaripBalance(base, apiUser, apiPass string) (float64, error) {
+func fetchProviderBalance(base, apiUser, apiPass string) (float64, error) {
 	if bal, ok := cachedBalanceFresh(apiUser); ok {
 		return bal, nil
 	}
-	// Stale fallback: AmarIP can take 23-27s; never make the caller
+	// Stale fallback: SIP provider can take 23-27s; never make the caller
 	// wait when a last-known balance exists. Refresh in background.
 	balanceCacheMu.Lock()
 	stale, hasStale := balanceCache[apiUser]
 	balanceCacheMu.Unlock()
 	if hasStale {
 		go func() {
-			if bal, err := fetchAmaripBalanceLive(base, apiUser, apiPass); err == nil {
+			if bal, err := fetchProviderBalanceLive(base, apiUser, apiPass); err == nil {
 				storeBalanceCache(apiUser, bal)
 			}
 		}()
 		log.Printf("Balance served from stale cache (age %s)", time.Since(stale.at).Round(time.Second))
 		return stale.balance, nil
 	}
-	bal, err := fetchAmaripBalanceLive(base, apiUser, apiPass)
+	bal, err := fetchProviderBalanceLive(base, apiUser, apiPass)
 	if err == nil {
 		storeBalanceCache(apiUser, bal)
 	}
 	return bal, err
 }
 
-func fetchAmaripBalanceLive(base, apiUser, apiPass string) (float64, error) {
+func fetchProviderBalanceLive(base, apiUser, apiPass string) (float64, error) {
 	client := &http.Client{Timeout: 65 * time.Second}
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
@@ -922,12 +922,12 @@ func (s *Server) speakDigits(rtp *RTPSession, text, prefix string) {
 	}
 }
 
-// ivrInfo per code: balance code = AmarIP balance, 001 = remaining
+// ivrInfo per code: balance code = SIP provider balance, 001 = remaining
 // minutes, 002 = trunk number + registered(1/0), 003 = last call secs.
 func (s *Server) ivrInfo(code, username string, gwUser GwUser, trunk *Trunk) (ivrSpeech, error) {
 	switch code {
 	case s.balanceCode():
-		balance, err := fetchAmaripBalance(balanceProxyBase(), trunk.ApiUser, trunk.ApiPass)
+		balance, err := fetchProviderBalance(balanceProxyBase(), trunk.ApiUser, trunk.ApiPass)
 		if err != nil {
 			return ivrSpeech{}, err
 		}

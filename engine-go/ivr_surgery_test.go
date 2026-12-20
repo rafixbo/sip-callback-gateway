@@ -40,7 +40,7 @@ func TestGatewayUserByePlainHeaders(t *testing.T) {
 		t.Fatalf("dialog headers:\n%s", s)
 	}
 	// Trunk form unchanged (fingerprint).
-	trunkReq := string(Build("BYE", "sip:x@amarip.net", BuildOpts{
+	trunkReq := string(Build("BYE", "sip:x@provider.example.com", BuildOpts{
 		LocalIP: "203.0.113.10", LocalPort: 5060, Branch: NewBranch(), CallID: "c", CSeq: 2,
 	}))
 	if !strings.Contains(trunkReq, ";rport") || !strings.Contains(trunkReq, "+sip.instance") {
@@ -49,7 +49,7 @@ func TestGatewayUserByePlainHeaders(t *testing.T) {
 }
 
 // A gateway-user/IVR BYE must never be copied to the trunk proxy:
-// AmarIP Asterisk answers 400 Malformed topmost Via, which cleared
+// SIP provider Asterisk answers 400 Malformed topmost Via, which cleared
 // the pending entry and stopped retransmission to the phone.
 func TestSendByeGatewayUserSingleDestination(t *testing.T) {
 	s := &Server{pending: map[string]*Pend{}, legs: map[string]*Leg{},
@@ -60,7 +60,7 @@ func TestSendByeGatewayUserSingleDestination(t *testing.T) {
 	leg := &Leg{CallID: "ivr1", Kind: "gateway-user", Dest: "000", Addr: userAddr,
 		RemoteURI: "sip:test@192.168.1.151:14850", LocalTag: "lt", RemoteTag: "rt",
 		LocalUser: "09649000001", RemoteUser: "test", CSeq: 2,
-		Trunk: &Trunk{User: "09649000001", Host: "amarip.net", Port: 5060}}
+		Trunk: &Trunk{User: "09649000001", Host: "provider.example.com", Port: 5060}}
 	s.SendBye(leg, "")
 	if len(ct.sent) != 1 {
 		t.Fatalf("BYE sent %d copies, want 1 (user only)", len(ct.sent))
@@ -102,7 +102,7 @@ func TestBalanceStaleCacheFallback(t *testing.T) {
 	}()
 	// Unreachable base: stale value must answer immediately.
 	start := time.Now()
-	bal, err := fetchAmaripBalance("http://127.0.0.1:1", "stale-user", "x")
+	bal, err := fetchProviderBalance("http://127.0.0.1:1", "stale-user", "x")
 	if err != nil || bal != 42.5 {
 		t.Fatalf("stale fallback %v %v", bal, err)
 	}

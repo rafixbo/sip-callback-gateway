@@ -7,12 +7,12 @@ import (
 )
 
 const rrInvite = "INVITE sip:09649000001@198.51.100.21:15060 SIP/2.0\r\n" +
-	"Via: SIP/2.0/UDP 103.170.231.10:5060;branch=z9hG4bK1;rport\r\n" +
-	"Record-Route: <sip:proxy2.amarip.net;lr>, <sip:proxy1.amarip.net;lr>\r\n" +
-	"From: <sip:09649000004@amarip.net>;tag=callertag\r\n" +
-	"To: <sip:09649000001@amarip.net>\r\n" +
+	"Via: SIP/2.0/UDP 203.0.113.20:5060;branch=z9hG4bK1;rport\r\n" +
+	"Record-Route: <sip:proxy2.provider.example.com;lr>, <sip:proxy1.provider.example.com;lr>\r\n" +
+	"From: <sip:09649000004@provider.example.com>;tag=callertag\r\n" +
+	"To: <sip:09649000001@provider.example.com>\r\n" +
 	"Call-ID: inbound-call-1\r\nCSeq: 1 INVITE\r\n" +
-	"Contact: <sip:09649000004@103.170.231.10:5060>\r\n" +
+	"Contact: <sip:09649000004@203.0.113.20:5060>\r\n" +
 	"Content-Length: 0\r\n\r\n"
 
 func TestInboundByeUsesRouteSetAndContact(t *testing.T) {
@@ -22,20 +22,20 @@ func TestInboundByeUsesRouteSetAndContact(t *testing.T) {
 		Addr:      &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 22651},
 		RemoteURI: ContactURI(msg), RouteSet: RouteSetForDialog(msg, true),
 		LocalTag: "localtag", RemoteTag: msg.Tag("from"),
-		LocalUser: "09649000001", LocalHost: "amarip.net",
-		RemoteUser: "09649000004", RemoteHost: "amarip.net", Answered: true}
+		LocalUser: "09649000001", LocalHost: "provider.example.com",
+		RemoteUser: "09649000004", RemoteHost: "provider.example.com", Answered: true}
 	srv.SendBye(leg, "")
 	bye := string(lastMethod(ct, "BYE"))
-	if !strings.HasPrefix(bye, "BYE sip:09649000004@103.170.231.10:5060 SIP/2.0") {
+	if !strings.HasPrefix(bye, "BYE sip:09649000004@203.0.113.20:5060 SIP/2.0") {
 		t.Fatalf("BYE Request-URI is not the remote target Contact:\n%s", bye)
 	}
-	i2 := strings.Index(bye, "Route: <sip:proxy2.amarip.net;lr>")
-	i1 := strings.Index(bye, "Route: <sip:proxy1.amarip.net;lr>")
+	i2 := strings.Index(bye, "Route: <sip:proxy2.provider.example.com;lr>")
+	i1 := strings.Index(bye, "Route: <sip:proxy1.provider.example.com;lr>")
 	if i2 < 0 || i1 < 0 || i2 > i1 {
 		t.Fatalf("UAS route set must keep INVITE Record-Route order:\n%s", bye)
 	}
-	if !strings.Contains(bye, "From: <sip:09649000001@amarip.net>;tag=localtag") ||
-		!strings.Contains(bye, "To: <sip:09649000004@amarip.net>;tag=callertag") ||
+	if !strings.Contains(bye, "From: <sip:09649000001@provider.example.com>;tag=localtag") ||
+		!strings.Contains(bye, "To: <sip:09649000004@provider.example.com>;tag=callertag") ||
 		!strings.Contains(bye, "Call-ID: inbound-call-1") {
 		t.Fatalf("BYE dialog identifiers wrong:\n%s", bye)
 	}
@@ -45,25 +45,25 @@ func TestOutboundByeReversesRecordRouteAndUsesContact(t *testing.T) {
 	srv, ct := testServer(t)
 	ok := ParseSip([]byte("SIP/2.0 200 OK\r\n" +
 		"Via: SIP/2.0/UDP 203.0.113.10:5060;branch=z9hG4bK2;rport\r\n" +
-		"Record-Route: <sip:proxy2.amarip.net;lr>\r\n" +
-		"Record-Route: <sip:proxy1.amarip.net;lr>\r\n" +
-		"From: <sip:09649000001@amarip.net>;tag=localtag\r\n" +
-		"To: <sip:+8801700000001@amarip.net>;tag=calleetag\r\n" +
+		"Record-Route: <sip:proxy2.provider.example.com;lr>\r\n" +
+		"Record-Route: <sip:proxy1.provider.example.com;lr>\r\n" +
+		"From: <sip:09649000001@provider.example.com>;tag=localtag\r\n" +
+		"To: <sip:+8801700000001@provider.example.com>;tag=calleetag\r\n" +
 		"Call-ID: outbound-call-1\r\nCSeq: 101 INVITE\r\n" +
-		"Contact: <sip:+8801700000001@103.170.231.10:5060>\r\n" +
+		"Contact: <sip:+8801700000001@203.0.113.20:5060>\r\n" +
 		"Content-Length: 0\r\n\r\n"))
-	trunk := &Trunk{Host: "amarip.net", Port: 5060, User: "09649000001", MaxCalls: 2}
+	trunk := &Trunk{Host: "provider.example.com", Port: 5060, User: "09649000001", MaxCalls: 2}
 	pend := &Pend{Type: "gateway-trunk", Dest: "+8801700000001", FromTag: "localtag",
 		ToTag: "calleetag", Trunk: trunk, RTPPort: 5060}
-	leg := srv.makeLeg(ok, pend, "103.170.231.10", 20000,
+	leg := srv.makeLeg(ok, pend, "203.0.113.20", 20000,
 		&net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 22651})
 	srv.SendBye(leg, "")
 	bye := string(lastMethod(ct, "BYE"))
-	if !strings.HasPrefix(bye, "BYE sip:+8801700000001@103.170.231.10:5060 SIP/2.0") {
+	if !strings.HasPrefix(bye, "BYE sip:+8801700000001@203.0.113.20:5060 SIP/2.0") {
 		t.Fatalf("outbound BYE Request-URI is not the 200 OK Contact:\n%s", bye)
 	}
-	i1 := strings.Index(bye, "Route: <sip:proxy1.amarip.net;lr>")
-	i2 := strings.Index(bye, "Route: <sip:proxy2.amarip.net;lr>")
+	i1 := strings.Index(bye, "Route: <sip:proxy1.provider.example.com;lr>")
+	i2 := strings.Index(bye, "Route: <sip:proxy2.provider.example.com;lr>")
 	if i1 < 0 || i2 < 0 || i1 > i2 {
 		t.Fatalf("UAC route set must reverse 200 OK Record-Route order:\n%s", bye)
 	}
@@ -72,7 +72,7 @@ func TestOutboundByeReversesRecordRouteAndUsesContact(t *testing.T) {
 func TestResponseCopiesRecordRoute(t *testing.T) {
 	msg := ParseSip([]byte(rrInvite))
 	resp := string(BuildResponse(msg, 200, "OK", "203.0.113.10", 5060, "tag1", nil, nil))
-	if !strings.Contains(resp, "Record-Route: <sip:proxy2.amarip.net;lr>, <sip:proxy1.amarip.net;lr>") {
+	if !strings.Contains(resp, "Record-Route: <sip:proxy2.provider.example.com;lr>, <sip:proxy1.provider.example.com;lr>") {
 		t.Fatalf("200 OK must copy Record-Route:\n%s", resp)
 	}
 }
@@ -80,7 +80,7 @@ func TestResponseCopiesRecordRoute(t *testing.T) {
 func TestForeignRTCPFirstDoesNotLatchUserSession(t *testing.T) {
 	s := NewServer(Config{SharedRTP: true})
 	user := &RTPSession{remote: &net.UDPAddr{IP: net.ParseIP("198.51.100.23"), Port: 54646}, shared: true, srv: s}
-	trunk := &RTPSession{remote: &net.UDPAddr{IP: net.ParseIP("103.170.231.10"), Port: 20000},
+	trunk := &RTPSession{remote: &net.UDPAddr{IP: net.ParseIP("203.0.113.20"), Port: 20000},
 		sendTo: &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 22651}, trunk: true, shared: true, srv: s}
 	s.rtpSessions = []*RTPSession{trunk, user}
 	rtcp := make([]byte, 28)

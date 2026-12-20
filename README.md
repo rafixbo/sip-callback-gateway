@@ -38,7 +38,7 @@ SIP client (PortSIP) --UDP 5060--> Engine + Panel (server, any country)
                                 Router / SBC (trunk country, local IP)
                                       |  SIP + RTP + balance API
                                       v
-                                Trunk provider (for example AmarIP)
+                                Trunk provider (for example SIP provider)
 ```
 
 - The **server** runs the Go engine: SIP registrar/gateway, IVR, balance
@@ -49,7 +49,7 @@ SIP client (PortSIP) --UDP 5060--> Engine + Panel (server, any country)
 - Trunk signalling and media always egress from the router's local IP. The
   server IP is never exposed to the trunk provider.
 
-## Quick start — server install
+## Quick start — one install paste, then everything in the GUI
 
 On a Linux (amd64/arm64) or FreeBSD server:
 
@@ -86,9 +86,11 @@ wget -O - https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/fr
 This installs `frpc` and `sip-forwarder` as supervised services with
 automatic restart and reconnection.
 
-## Panel setup
+## Panel setup (GUI only — no command line)
 
-1. **Trunks → Add trunk** — name, host (for example `amarip.net`), SIP
+After the single install paste, open the panel and follow the **Setup wizard** on the Dashboard: admin account, add router/SBC command copy, add trunk, add user. No further CLI steps are needed.
+
+1. **Trunks → Add trunk** — name, host (for example `provider.example.com`), SIP
    username/password, and maximum concurrent calls. The status becomes
    **Registered** once the relay is connected.
 2. **Trunk → API** — enter the provider portal username/password to enable
