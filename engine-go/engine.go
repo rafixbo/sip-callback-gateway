@@ -64,6 +64,7 @@ type Trunk struct {
 	// attempts get no response. While it is set, no REGISTER is sent;
 	// health is probed with OPTIONS at most once a minute.
 	RelayOffline bool
+	RelayLastSeen time.Time
 	ApiUser      string // SIP provider portal API username (balance IVR)
 	ApiPass      string // SIP provider portal API password; never logged/returned
 
@@ -1032,6 +1033,7 @@ func (s *Server) noteTrunkResponse(trunk *Trunk) bool {
 	s.mu.Lock()
 	wasOffline := trunk.RelayOffline
 	trunk.RelayOffline = false
+	trunk.RelayLastSeen = time.Now()
 	trunk.regMisses = 0
 	trunk.regPendingSince = time.Time{}
 	if trunk.probeCallID != "" {

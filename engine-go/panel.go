@@ -171,7 +171,15 @@ func (p *panelServer) status(w http.ResponseWriter, r *http.Request) {
 	users := s.LoadUsers()
 	s.mu.Lock()
 	var trunks []map[string]interface{}
+	routerConnected := false
+	var routerLastSeen time.Time
 	for _, t := range s.trunks {
+		if t.Registered && !t.RelayOffline {
+			routerConnected = true
+		}
+		if t.RelayLastSeen.After(routerLastSeen) {
+			routerLastSeen = t.RelayLastSeen
+		}
 		balance, checkedAt, balanceErr := trunkBalanceInfo(t.ApiUser)
 		trunks = append(trunks, map[string]interface{}{
 			"id": t.ID, "sip_host": t.Host, "sip_user": t.User,
@@ -238,11 +246,26 @@ func (p *panelServer) status(w http.ResponseWriter, r *http.Request) {
 			"blocked_prefixes": u.BlockedPrefixes, "allowed_prefixes": u.AllowedPrefixes})
 	}
 	egressIP, egressCheckedAt, egressErr := balanceEgressInfo()
+	if egressIP != "" {
+		if at, err := time.Parse(time.RFC3339, egressCheckedAt); err == nil {
+			if at.After(routerLastSeen) {
+				routerLastSeen = at
+			}
+			if time.Since(at) < 10*time.Minute {
+				routerConnected = true
+			}
+		}
+	}
+	routerLastSeenStr := ""
+	if !routerLastSeen.IsZero() {
+		routerLastSeenStr = routerLastSeen.Format(time.RFC3339)
+	}
+	router := map[string]interface{}{"connected": routerConnected, "egress_ip": egressIP, "last_seen": routerLastSeenStr}
 	jsonOut(w, 200, map[string]interface{}{"ok": true, "trunks": trunks, "users": ulist,
 		"balance_code": s.balanceCode(), "admin_username": p.adminUsername(),
 		"balance_egress_ip": egressIP, "balance_egress_checked_at": egressCheckedAt,
 		"balance_egress_error": egressErr,
-		"server_ip": os.Getenv("SERVER_IP"), "frp_token": os.Getenv("FRP_TOKEN"),
+		"router": router, "server_ip": os.Getenv("SERVER_IP"), "frp_token": os.Getenv("FRP_TOKEN"),
 		"active_calls":         calls, "cdr": cdr})
 }
 

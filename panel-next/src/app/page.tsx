@@ -418,6 +418,7 @@ export default function Page() {
   const [histQuery, setHistQuery] = useState("");
   const [histDir, setHistDir] = useState("all");
   const [histPage, setHistPage] = useState(1);
+  const [router, setRouter] = useState<{ connected?: boolean; egress_ip?: string; last_seen?: string }>({});
   // analytics
   const [analyticsRange, setAnalyticsRange] = useState<"daily" | "weekly">("daily");
   // logs
@@ -441,6 +442,7 @@ export default function Page() {
       setBalanceEgressIp(r.data.balance_egress_ip || "");
       setBalanceEgressCheckedAt(r.data.balance_egress_checked_at || "");
       setBalanceEgressError(r.data.balance_egress_error || "");
+      setRouter(r.data.router || {});
       if (r.data.admin_username) { setAdminUser(r.data.admin_username); setNewUser(r.data.admin_username); }
       setLastRefresh(new Date());
       setLoaded(true);
@@ -1158,6 +1160,16 @@ export default function Page() {
                 </Stack>
               </CardContent></Card>
             )}
+            <Card><CardContent>
+              <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" useFlexGap>
+                <Typography variant="h6" fontWeight={800}>Router / relay</Typography>
+                <Chip color={router.connected ? "success" : "error"} label={router.connected ? "Router: Connected" : "Router: Offline"} />
+              </Stack>
+              <Typography color="text.secondary" sx={{ mt: 1 }}>
+                Egress IP: <b>{router.egress_ip || balanceEgressIp || "unknown"}</b>
+                {router.last_seen ? ` · Last seen: ${new Date(router.last_seen).toLocaleString()}` : " · Last seen: never"}
+              </Typography>
+            </CardContent></Card>
             <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
               {statCard("SIP trunks", trunks.length, `${registered} registered`, 0)}
               {statCard("Gateway users", users.length, `${users.filter((u) => u.registered_from).length} registered`, 1)}
@@ -1466,6 +1478,16 @@ export default function Page() {
                   </Stack>
                 ))}
               </Stack>
+            </CardContent></Card>
+            <Card><CardContent>
+              <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" useFlexGap>
+                <Typography variant="h6" fontWeight={800}>Router / relay</Typography>
+                <Chip color={router.connected ? "success" : "error"} label={router.connected ? "Router: Connected" : "Router: Offline"} />
+              </Stack>
+              <Typography color="text.secondary" sx={{ mt: 1 }}>
+                Egress IP: <b>{router.egress_ip || balanceEgressIp || "unknown"}</b>
+                {router.last_seen ? ` · Last seen: ${new Date(router.last_seen).toLocaleString()}` : " · Last seen: never"}
+              </Typography>
             </CardContent></Card>
             <Card><CardContent>
               <Typography variant="h6" fontWeight={800}>Add router / SBC / PC</Typography>
