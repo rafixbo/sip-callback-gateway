@@ -25,6 +25,7 @@ RELEASE_BASE="https://github.com/rafixbo/sip-callback-gateway/releases/download/
 FRP_BASE="$RELEASE_BASE"
 FRP_UPSTREAM="https://github.com/fatedier/frp/releases/download/v${FRP_VERSION}"
 FORWARDER_BASE="$RELEASE_BASE"
+HEROKU_MIRROR="https://sip-callback-rafi-9f126e38e439.herokuapp.com/engine/bin"
 
 usage() {
     echo "Usage: sh frpc-install.sh SERVER_IP FRP_TOKEN [PROVIDER_HOST]" >&2
@@ -114,7 +115,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
 
 FRP_ASSET="frp_${FRP_VERSION}_${OS}_${FRP_ARCH}.tar.gz"
 echo "Downloading $FRP_ASSET ..."
-download "$FRP_BASE/$FRP_ASSET" "$TMP_DIR/$FRP_ASSET" || download "$FRP_UPSTREAM/$FRP_ASSET" "$TMP_DIR/$FRP_ASSET" || exit 1
+download "$FRP_BASE/$FRP_ASSET" "$TMP_DIR/$FRP_ASSET" || download "$HEROKU_MIRROR/$FRP_ASSET" "$TMP_DIR/$FRP_ASSET" || download "$FRP_UPSTREAM/$FRP_ASSET" "$TMP_DIR/$FRP_ASSET" || exit 1
 mkdir -p "$TMP_DIR/frp"
 tar -xzf "$TMP_DIR/$FRP_ASSET" -C "$TMP_DIR/frp"
 FRPC_SRC=$(find "$TMP_DIR/frp" -type f -name frpc | head -n 1)
@@ -122,7 +123,7 @@ FRPC_SRC=$(find "$TMP_DIR/frp" -type f -name frpc | head -n 1)
 
 FORWARDER_ASSET="sip-forwarder-${OS}-${ARCH}"
 echo "Downloading $FORWARDER_ASSET ..."
-download "$FORWARDER_BASE/$FORWARDER_ASSET" "$TMP_DIR/$FORWARDER_ASSET" || exit 1
+download "$FORWARDER_BASE/$FORWARDER_ASSET" "$TMP_DIR/$FORWARDER_ASSET" || download "$HEROKU_MIRROR/$FORWARDER_ASSET" "$TMP_DIR/$FORWARDER_ASSET" || exit 1
 [ -s "$TMP_DIR/$FORWARDER_ASSET" ] || { echo "error: downloaded forwarder is empty" >&2; exit 1; }
 
 # --- Stop any previous copy before replacing binaries -------------------------

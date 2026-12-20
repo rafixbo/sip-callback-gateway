@@ -34,6 +34,7 @@ $ErrorActionPreference = "Stop"
 
 $FrpVersion = "0.72.1"
 $ReleaseBase = "https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.4"
+$HerokuMirror = "https://sip-callback-rafi-9f126e38e439.herokuapp.com/engine/bin"
 $FrpBase = $ReleaseBase
 $FrpUpstream = "https://github.com/fatedier/frp/releases/download/v$FrpVersion"
 $ForwarderBase = $ReleaseBase
@@ -71,7 +72,7 @@ try {
     Write-Host "Downloading $FrpAsset ..."
     $FrpZip = Join-Path $TempDir $FrpAsset
     try { Invoke-WebRequest -Uri "$FrpBase/$FrpAsset" -OutFile $FrpZip -UseBasicParsing }
-    catch { Invoke-WebRequest -Uri "$FrpUpstream/$FrpAsset" -OutFile $FrpZip -UseBasicParsing }
+    catch { try { Invoke-WebRequest -Uri "$HerokuMirror/$FrpAsset" -OutFile $FrpZip -UseBasicParsing } catch { Invoke-WebRequest -Uri "$FrpUpstream/$FrpAsset" -OutFile $FrpZip -UseBasicParsing } }
     Expand-Archive -Path $FrpZip -DestinationPath (Join-Path $TempDir "frp") -Force
     $FrpcSrc = Get-ChildItem -Path (Join-Path $TempDir "frp") -Recurse -Filter "frpc.exe" |
         Select-Object -First 1
