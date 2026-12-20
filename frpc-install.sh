@@ -20,9 +20,9 @@
 # the service is restarted.
 set -eu
 
-FRP_VERSION="0.61.2"
+FRP_VERSION="0.72.1"
 FRP_BASE="https://github.com/fatedier/frp/releases/download/v${FRP_VERSION}"
-FORWARDER_BASE="https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.0"
+FORWARDER_BASE="https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.1"
 
 usage() {
     echo "Usage: sh frpc-install.sh SERVER_IP FRP_TOKEN [PROVIDER_HOST]" >&2
@@ -329,6 +329,9 @@ install_fallback() {
     fi
 }
 
+# Clear the file log so the self-check below cannot match a previous run.
+: > "$LOG_FILE" 2>/dev/null || true
+
 SYSTEMD_CMD=""
 if [ -f /etc/rc.common ]; then
     if install_procd; then SERVICE_KIND=procd; fi
@@ -344,14 +347,53 @@ if [ -z "$SERVICE_KIND" ]; then
     SERVICE_KIND=fallback
 fi
 
+# --- Self-check: frpc must actually log in and register both proxies ---------------------
+# A running process alone does not prove the relay connected (for example, an
+# frp version mismatch leaves frpc running but never logged in).
+relay_log() {
+    case "$SERVICE_KIND" in
+        procd)
+            if command -v logread >/dev/null 2>&1; then logread 2>/dev/null | tail -n 200; fi
+            ;;
+        systemd)
+            # shellcheck disable=SC2086
+            journalctl ${SYSTEMD_CMD#systemctl} -u sip-relay --since "-2 min" --no-pager 2>/dev/null | tail -n 200
+            ;;
+        *)
+            if [ -f "$LOG_FILE" ]; then tail -n 200 "$LOG_FILE" 2>/dev/null; fi
+            ;;
+    esac
+}
+RELAY_CONNECTED=0
+ATTEMPT=0
+while [ "$ATTEMPT" -lt 8 ]; do
+    FRPC_LOG=$(relay_log || true)
+    case "$FRPC_LOG" in
+        *"login to server success"*)
+            case "$FRPC_LOG" in
+                *"proxy added"*) RELAY_CONNECTED=1; break ;;
+            esac
+            ;;
+    esac
+    ATTEMPT=$((ATTEMPT + 1))
+    sleep 2
+done
+
 # --- Report ---------------------------------------------------------------------------
-sleep 2
 echo ""
 echo "SIP relay installed."
 echo "  Directory : $INSTALL_DIR"
 echo "  Server    : $SERVER_IP:7530 (udp trunk 15060 -> 22651, balance.local -> 127.0.0.1:18080)"
 echo "  Provider  : $PROVIDER_HOST"
 echo "  Service   : $SERVICE_KIND"
+if [ "$RELAY_CONNECTED" = "1" ]; then
+    echo "  Relay     : Connected (frpc login and proxy registration confirmed)"
+else
+    echo "  Relay     : NOT connected - frpc did not confirm login/proxy registration." >&2
+    echo "              Check that the server is reachable on port 7530 and the token is correct." >&2
+    echo "              Last relay log lines:" >&2
+    relay_log 2>/dev/null | tail -n 20 | sed 's/^/    /' >&2 || true
+fi
 case "$SERVICE_KIND" in
     procd)
         echo "  Status    : /etc/init.d/sip-relay status"

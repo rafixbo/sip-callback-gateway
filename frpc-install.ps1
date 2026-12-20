@@ -32,9 +32,9 @@ param(
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$FrpVersion = "0.61.2"
+$FrpVersion = "0.72.1"
 $FrpBase = "https://github.com/fatedier/frp/releases/download/v$FrpVersion"
-$ForwarderBase = "https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.0"
+$ForwarderBase = "https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.1"
 
 if ($Server -notmatch '^[A-Za-z0-9._:-]+$') { throw "Server contains unsupported characters." }
 if ($ProviderHost -notmatch '^[A-Za-z0-9._-]+$') { throw "ProviderHost contains unsupported characters." }
@@ -188,6 +188,9 @@ catch {
 }
 
 # --- Start now -----------------------------------------------------------------------
+# Clear old logs so the self-check below cannot match a previous run.
+Remove-Item (Join-Path $InstallDir "frpc.log"), (Join-Path $InstallDir "frpc.err.log") `
+    -Force -ErrorAction SilentlyContinue
 if ($Autostart -like "Scheduled Task*") {
     Start-ScheduledTask -TaskName $TaskName
 }
@@ -196,6 +199,25 @@ else {
         -WorkingDirectory $InstallDir -WindowStyle Hidden
 }
 Start-Sleep -Seconds 3
+
+# --- Self-check: frpc must actually log in and register both proxies ---------------------
+# Running processes alone do not prove the relay connected (for example, an
+# frp version mismatch leaves frpc running but never logged in).
+$FrpcLogPaths = @((Join-Path $InstallDir "frpc.log"), (Join-Path $InstallDir "frpc.err.log"))
+$RelayConnected = $false
+for ($Attempt = 0; $Attempt -lt 8; $Attempt++) {
+    $FrpcLog = ""
+    foreach ($LogPath in $FrpcLogPaths) {
+        if (Test-Path $LogPath) {
+            $FrpcLog += (Get-Content $LogPath -Raw -ErrorAction SilentlyContinue)
+        }
+    }
+    if ($FrpcLog -match "login to server success" -and $FrpcLog -match "proxy added") {
+        $RelayConnected = $true
+        break
+    }
+    Start-Sleep -Seconds 2
+}
 
 # --- Report -----------------------------------------------------------------------------
 $Running = Get-Process -Name "frpc", "sip-forwarder" -ErrorAction SilentlyContinue |
@@ -214,6 +236,18 @@ if ($Running) {
 }
 else {
     Write-Warning "Processes are not running yet; check frpc.log and forwarder.log in $InstallDir"
+}
+if ($RelayConnected) {
+    Write-Host "  Relay     : Connected (frpc login and proxy registration confirmed)"
+}
+else {
+    Write-Warning "Relay NOT connected: frpc did not confirm login/proxy registration. Check that the server is reachable on port 7530 and the token is correct. Last frpc.log lines:"
+    foreach ($LogPath in $FrpcLogPaths) {
+        if (Test-Path $LogPath) {
+            Get-Content $LogPath -Tail 20 -ErrorAction SilentlyContinue |
+                ForEach-Object { Write-Host "    $_" }
+        }
+    }
 }
 Write-Host "  Logs      : $InstallDir\frpc.log , $InstallDir\forwarder.log"
 Write-Host "  Stop      : Stop-ScheduledTask -TaskName $TaskName; Get-Process frpc,sip-forwarder -ErrorAction SilentlyContinue | Stop-Process"
