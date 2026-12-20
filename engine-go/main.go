@@ -16,7 +16,8 @@ import (
 func mustExe() string { exe, _ := os.Executable(); return exe }
 
 func main() {
-	log.SetFlags(log.LstdFlags)
+	// Log timestamps are UTC; the panel converts them to browser-local time.
+	log.SetFlags(log.LstdFlags | log.LUTC)
 	installLogCapture(filepath.Join(filepath.Dir(mustExe()), "engine.log"))
 	exe, _ := os.Executable()
 	base := filepath.Dir(exe)

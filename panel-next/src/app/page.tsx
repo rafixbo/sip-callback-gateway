@@ -70,7 +70,30 @@ type ActiveCall = {
 };
 type Cdr = {
   user: string; dest: string; trunk: string; start: string; date?: string;
+  started_at?: string; // UTC ISO from engine; display browser-local
   duration_sec: number; direction?: string;
+};
+// Times are stored/sent in UTC and shown in the browser timezone.
+const cdrLocalDate = (c: Cdr) => {
+  if (c.started_at) {
+    const d = new Date(c.started_at);
+    if (!isNaN(d.getTime())) return d.toLocaleDateString("en-CA");
+  }
+  return c.date || "";
+};
+const cdrWhen = (c: Cdr) => {
+  if (c.started_at) {
+    const d = new Date(c.started_at);
+    if (!isNaN(d.getTime())) return `${d.toLocaleDateString("en-CA")} ${d.toLocaleTimeString([], { hour12: false })}`;
+  }
+  return `${c.date || ""} ${c.start}`.trim();
+};
+const fmtLogLine = (line: string) => {
+  const m = line.match(/^(\d{4})\/(\d{2})\/(\d{2}) (\d{2}):(\d{2}):(\d{2}) (.*)$/);
+  if (!m) return line;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ${m[7]}`;
 };
 // Paid minutes only: IVR codes (000-003 / configured balance code),
 // free 0-taka numbers and inbound calls never count as paid minutes.
@@ -106,10 +129,11 @@ async function api(path: string, opts?: RequestInit) {
 const fmtDur = (s: number) =>
   `${Math.floor((s || 0) / 60)}m ${String((s || 0) % 60).padStart(2, "0")}s`;
 const mono = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" } as const;
+const relayMissing = "Server IP / relay token not set on the server yet (SERVER_IP and FRP_TOKEN). Set them in the server environment and restart the engine.";
 const relayCmdSh = (ip: string, tok: string) =>
-  `wget -O - https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/frpc-install.sh | sh -s -- ${ip || "SERVER_IP"} ${tok || "FRP_TOKEN"}`;
+  ip && tok ? `wget -O - https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/frpc-install.sh | sh -s -- ${ip} ${tok}` : relayMissing;
 const relayCmdPs = (ip: string, tok: string) =>
-  `irm https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/frpc-install.ps1 -OutFile $env:TEMP\\frpc-install.ps1; & $env:TEMP\\frpc-install.ps1 -Server ${ip || "SERVER_IP"} -Token ${tok || "FRP_TOKEN"}`;
+  ip && tok ? `irm https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/frpc-install.ps1 -OutFile $env:TEMP\\frpc-install.ps1; & $env:TEMP\\frpc-install.ps1 -Server ${ip} -Token ${tok}` : relayMissing;
 
 // ---------- theme: M3 tonal surfaces around flat pink ----------
 function buildTheme(dark: boolean) {
@@ -357,6 +381,7 @@ export default function Page() {
   const [toast, setToast] = useState("");
   const [trunks, setTrunks] = useState<Trunk[]>([]);
   const [serverIp, setServerIp] = useState("");
+  const [gatewayHost, setGatewayHost] = useState("");
   const [frpToken, setFrpToken] = useState("");
   const [users, setUsers] = useState<GwUser[]>([]);
   const [calls, setCalls] = useState<ActiveCall[]>([]);
@@ -389,6 +414,7 @@ export default function Page() {
   const [tName, setTName] = useState("");
   const [thost, setThost] = useState("");
   const [providerHost, setProviderHost] = useState("");
+  const providerHostDirty = useRef(false);
   const [tapiBase, setTapiBase] = useState("");
   const [aapiBase, setAapiBase] = useState("");
   const [showTpass, setShowTpass] = useState(false);
@@ -441,12 +467,15 @@ export default function Page() {
       setLoadError("");
       setTrunks(r.data.trunks || []);
       setServerIp(r.data.server_ip || "");
+      setGatewayHost(r.data.gateway_host || r.data.server_ip || "");
       setFrpToken(r.data.frp_token || "");
       setUsers(r.data.users || []);
       setCalls(r.data.active_calls || []);
       setCdr(r.data.cdr || []);
       if (r.data.balance_code) setBalanceCode(r.data.balance_code);
-      if (r.data.provider_host !== undefined) setProviderHost(r.data.provider_host || "");
+      // Never overwrite the provider host box while the user is typing:
+      // status refreshes every 2s and would erase unsaved input.
+      if (r.data.provider_host !== undefined && !providerHostDirty.current) setProviderHost(r.data.provider_host || "");
       setBalanceEgressIp(r.data.balance_egress_ip || "");
       setBalanceEgressCheckedAt(r.data.balance_egress_checked_at || "");
       setBalanceEgressError(r.data.balance_egress_error || "");
@@ -1083,7 +1112,7 @@ export default function Page() {
     const hq = histQuery.trim().toLowerCase();
     if (histDir !== "all" && (c.direction || "outbound") !== histDir) return false;
     if (!hq) return true;
-    return `${c.user} ${c.dest} ${c.trunk} ${c.date || ""} ${c.start}`.toLowerCase().includes(hq);
+    return `${c.user} ${c.dest} ${c.trunk} ${cdrWhen(c)}`.toLowerCase().includes(hq);
   });
   const HIST_PER_PAGE = 10;
   const histPages = Math.max(1, Math.ceil(histFiltered.length / HIST_PER_PAGE));
@@ -1095,7 +1124,7 @@ export default function Page() {
     const map = new Map<string, { seconds: number; calls: number }>();
     for (const c of cdr) {
       if (!isPaidCdr(c, balanceCode)) continue;
-      const date = c.date || "Unknown";
+      const date = cdrLocalDate(c) || "Unknown";
       let key = date;
       if (analyticsRange === "weekly" && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
         const d = new Date(`${date}T00:00:00`);
@@ -1118,7 +1147,7 @@ export default function Page() {
   const exportCsv = () => {
     const esc = (v: string | number) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const csv = "date,start,user,dest,trunk,direction,duration_sec\n" +
-      cdr.map((c) => [c.date || "", c.start, c.user, c.dest, c.trunk, c.direction || "outbound", c.duration_sec].map(esc).join(",")).join("\n");
+      cdr.map((c) => [cdrLocalDate(c), cdrWhen(c).slice(11), c.user, c.dest, c.trunk, c.direction || "outbound", c.duration_sec].map(esc).join(",")).join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     a.download = "call-history.csv";
@@ -1316,7 +1345,7 @@ export default function Page() {
                     {labelValue("Callee", <Typography fontWeight={700} sx={{ ...mono, wordBreak: "break-all" }}>{c.dest}</Typography>)}
                     {labelValue("Direction", directionChip(c.direction))}
                     {labelValue("Trunk", <Typography fontWeight={700} sx={mono}>{c.trunk || "-"}</Typography>)}
-                    {labelValue("Date", <Typography fontWeight={700}>{c.date || ""} {c.start}</Typography>)}
+                    {labelValue("Date", <Typography fontWeight={700}>{cdrWhen(c)}</Typography>)}
                     {labelValue("Duration", <Typography fontWeight={800} color="primary">{fmtDur(c.duration_sec)}</Typography>)}
                   </Stack>
                 )))}
@@ -1335,7 +1364,7 @@ export default function Page() {
                 <TableBody>
                   {histRows.map((c, i) => (
                     <TableRow key={i} hover>
-                      <TableCell sx={{ whiteSpace: "nowrap" }}>{c.date || ""} {c.start}</TableCell>
+                      <TableCell sx={{ whiteSpace: "nowrap" }}>{cdrWhen(c)}</TableCell>
                       <TableCell><Typography fontWeight={700}>{c.user}</Typography></TableCell>
                       <TableCell sx={mono}>{c.dest}</TableCell>
                       <TableCell>{directionChip(c.direction)}</TableCell>
@@ -1450,7 +1479,7 @@ export default function Page() {
               {logs.length === 0
                 ? <Typography sx={{ color: "#E8DDE2", ...mono, fontSize: 12 }}>No log lines yet.</Typography>
                 : logs.map((line, i) => (
-                    <Box key={i} sx={{ color: logColor(line), whiteSpace: "pre-wrap", wordBreak: "break-all" }}>{line}</Box>
+                    <Box key={i} sx={{ color: logColor(line), whiteSpace: "pre-wrap", wordBreak: "break-all" }}>{fmtLogLine(line)}</Box>
                   ))}
             </Box>
           </CardContent></Card>
@@ -1471,15 +1500,21 @@ export default function Page() {
             <Card><CardContent>
               <Typography variant="h6" fontWeight={800}>Provider host</Typography>
               <Typography color="text.secondary" sx={{ mb: 2 }}>
-                Default SIP provider host for new trunks. Pushed to the relay forwarder automatically.
+                Default SIP provider host for new trunks. Existing trunks keep their own provider host.
               </Typography>
               <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
-                <TextField label="Provider SIP host" value={providerHost} onChange={(e) => setProviderHost(e.target.value)}
+                <TextField label="Provider SIP host" value={providerHost}
+                  onChange={(e) => { providerHostDirty.current = true; setProviderHost(e.target.value); }}
                   placeholder="sip.your-provider.com" sx={{ flex: 1, minWidth: 220 }} />
                 <Button variant="contained" onClick={async () => {
-                  const r = await api("/api/settings", { method: "POST", body: JSON.stringify({ provider_host: providerHost }) });
-                  setToast(r.data.ok ? "Provider host saved" : r.data.error || "Could not save");
-                  refresh();
+                  const r = await api("/api/settings", { method: "POST", body: JSON.stringify({ provider_host: providerHost.trim() }) });
+                  if (r.data.ok) {
+                    providerHostDirty.current = false;
+                    if (r.data.provider_host !== undefined) setProviderHost(r.data.provider_host || "");
+                    setToast("Provider host saved");
+                  } else {
+                    setToast(r.data.error || "Could not save provider host");
+                  }
                 }}>Save provider</Button>
               </Stack>
             </CardContent></Card>
@@ -1490,7 +1525,7 @@ export default function Page() {
               </Typography>
               <Stack spacing={1.5}>
                 {[
-                  { label: "Server", value: serverIp || "sip.example.com" },
+                  { label: "Server", value: gatewayHost || serverIp || "Not set on server (GW_PUBLIC_HOST)" },
                   { label: "Transport", value: "UDP" },
                   { label: "Port", value: "Not required (5060 default)" },
                 ].map((row) => (
@@ -1919,7 +1954,7 @@ export default function Page() {
         const mine = cdr.filter((c) => c.trunk === t.sip_user);
         const paid = mine.filter((c) => isPaidCdr(c, balanceCode));
         const today = new Date().toLocaleDateString("en-CA");
-        const paidToday = paid.filter((c) => c.date === today);
+        const paidToday = paid.filter((c) => cdrLocalDate(c) === today);
         const mins = (rows: Cdr[]) => (rows.reduce((a, c) => a + (c.duration_sec || 0), 0) / 60).toFixed(1);
         const live = calls.filter((c) => c.trunk === t.sip_user);
         const row = (label: string, value: React.ReactNode) => (
@@ -1988,7 +2023,7 @@ export default function Page() {
                             <TableRow key={i}>
                               <TableCell>
                                 <Typography variant="body2" fontWeight={700}>{c.user} → {c.dest}</Typography>
-                                <Typography variant="caption" color="text.secondary">{c.date || ""} {c.start}</Typography>
+                                <Typography variant="caption" color="text.secondary">{cdrWhen(c)}</Typography>
                               </TableCell>
                               <TableCell>{directionChip(c.direction)}</TableCell>
                               <TableCell align="right">{fmtDur(c.duration_sec)}</TableCell>

@@ -1461,7 +1461,8 @@ func (s *Server) recordUsage(leg *Leg) {
 	s.mu.Lock()
 	s.cdr = append([]map[string]interface{}{{
 		"user": leg.RemoteUser, "dest": leg.Dest, "trunk": trunkName, "direction": direction,
-		"start": leg.StartedAt.Format("15:04:05"), "date": leg.StartedAt.Format("2006-01-02"),
+		"started_at": leg.StartedAt.UTC().Format(time.RFC3339),
+		"start":      leg.StartedAt.UTC().Format("15:04:05"), "date": leg.StartedAt.UTC().Format("2006-01-02"),
 		"duration_sec": dur,
 	}}, s.cdr...)
 	if len(s.cdr) > 200 {

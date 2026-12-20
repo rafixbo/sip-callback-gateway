@@ -21,7 +21,7 @@
 set -eu
 
 FRP_VERSION="0.72.1"
-RELEASE_BASE="https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.4"
+RELEASE_BASE="https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.5"
 FRP_BASE="$RELEASE_BASE"
 FRP_UPSTREAM="https://github.com/fatedier/frp/releases/download/v${FRP_VERSION}"
 FORWARDER_BASE="$RELEASE_BASE"

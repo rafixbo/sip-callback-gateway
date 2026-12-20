@@ -33,7 +33,7 @@ $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $FrpVersion = "0.72.1"
-$ReleaseBase = "https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.4"
+$ReleaseBase = "https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.5"
 $HerokuMirror = "https://sip-callback-rafi-9f126e38e439.herokuapp.com/engine/bin"
 $FrpBase = $ReleaseBase
 $FrpUpstream = "https://github.com/fatedier/frp/releases/download/v$FrpVersion"

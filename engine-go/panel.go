@@ -205,7 +205,7 @@ func (p *panelServer) status(w http.ResponseWriter, r *http.Request) {
 		}
 		trunks = append(trunks, map[string]interface{}{
 			"id": t.ID, "sip_host": t.Host, "sip_user": t.User,
-			"api_base": t.ApiBase, "register_state": regState,
+			"api_base": normalizeApiBase(t.Host, t.ApiBase), "register_state": regState,
 			"last_register_error": t.LastRegError, "last_register_at": lastReg,
 			"last_register_code": t.LastRegCode, "next_register_at": nextReg,
 			"register_retry_in_sec": retryIn,
@@ -240,7 +240,7 @@ func (p *panelServer) status(w http.ResponseWriter, r *http.Request) {
 			}
 			startedAt := ""
 			if !leg.StartedAt.IsZero() {
-				startedAt = leg.StartedAt.Format("02/01, 15:04:05")
+				startedAt = leg.StartedAt.UTC().Format(time.RFC3339)
 			}
 			clientIP := leg.UserRemoteIP
 			if clientIP == "" && leg.Addr != nil {
@@ -292,11 +292,22 @@ func (p *panelServer) status(w http.ResponseWriter, r *http.Request) {
 		routerLastSeenStr = routerLastSeen.Format(time.RFC3339)
 	}
 	router := map[string]interface{}{"connected": routerConnected, "egress_ip": egressIP, "last_seen": routerLastSeenStr}
+	serverIP := strings.TrimSpace(os.Getenv("SERVER_IP"))
+	if serverIP == "" {
+		serverIP = strings.TrimSpace(os.Getenv("GW_PUBLIC_IP"))
+	}
+	if serverIP == "" {
+		serverIP = s.cfg.GwPublicIP
+	}
+	gatewayHost := strings.TrimSpace(os.Getenv("GW_PUBLIC_HOST"))
+	if gatewayHost == "" {
+		gatewayHost = serverIP
+	}
 	jsonOut(w, 200, map[string]interface{}{"ok": true, "trunks": trunks, "users": ulist,
 		"balance_code": s.balanceCode(), "provider_host": s.providerHost(), "admin_username": p.adminUsername(),
 		"balance_egress_ip": egressIP, "balance_egress_checked_at": egressCheckedAt,
 		"balance_egress_error": egressErr,
-		"router":               router, "server_ip": os.Getenv("SERVER_IP"), "frp_token": os.Getenv("FRP_TOKEN"),
+		"router":               router, "server_ip": serverIP, "gateway_host": gatewayHost, "frp_token": os.Getenv("FRP_TOKEN"),
 		"active_calls": calls, "cdr": cdr})
 }
 
@@ -392,7 +403,7 @@ func (p *panelServer) trunks(w http.ResponseWriter, r *http.Request) {
 	en := true
 	configs = append(configs, trunkConfig{ID: randHex(4), SipHost: body.Host,
 		SipUser: body.User, SipPass: body.Pass, MaxCalls: body.MaxCalls, Enabled: &en,
-		ApiUser: strings.TrimSpace(body.ApiUser), ApiPass: body.ApiPass, ApiBase: strings.TrimSpace(body.ApiBase)})
+		ApiUser: strings.TrimSpace(body.ApiUser), ApiPass: body.ApiPass, ApiBase: normalizeApiBase(body.Host, body.ApiBase)})
 	p.srv.applyTrunks(configs)
 	jsonOut(w, 200, map[string]interface{}{"ok": true})
 }
@@ -481,7 +492,7 @@ func (p *panelServer) trunkAction(w http.ResponseWriter, r *http.Request) {
 		json.NewDecoder(r.Body).Decode(&body)
 		for i := range configs {
 			if configs[i].ID == id {
-				configs[i].ApiBase = strings.TrimSpace(body.ApiBase)
+				configs[i].ApiBase = normalizeApiBase(configs[i].SipHost, body.ApiBase)
 				configs[i].ApiUser = strings.TrimSpace(body.ApiUser)
 				if body.ApiPass != "" {
 					configs[i].ApiPass = body.ApiPass
@@ -536,7 +547,9 @@ func (p *panelServer) settings(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			p.srv.saveProviderHost(strings.TrimSpace(body.ProviderHost))
-			go pushProviderConfig(p.srv.providerHost(), "")
+			// Settings provider host is only a default for new trunks.
+			// Never push it to the relay: it must not override an
+			// existing trunk's provider host / balance API base.
 		}
 		code := strings.TrimSpace(body.BalanceCode)
 		if code != "" {

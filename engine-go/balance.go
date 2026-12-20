@@ -344,16 +344,57 @@ func storeBalanceError(apiUser string, err error) {
 	balanceCacheMu.Unlock()
 }
 
+// normalizeApiBase defaults the provider portal API base to
+// https://<trunk SIP host>. A stored api_base on an unrelated domain
+// (for example the panel/settings domain saved by mistake) must never
+// override the trunk provider: it would send balance login to the
+// wrong site and fail with 404. An explicit api_base on the same
+// provider domain (portal subdomain) is kept.
+func normalizeApiBase(host, apiBase string) string {
+	host = strings.TrimSpace(strings.ToLower(host))
+	apiBase = strings.TrimSuffix(strings.TrimSpace(apiBase), "/")
+	if host == "" {
+		return apiBase
+	}
+	if apiBase == "" {
+		return "https://" + host
+	}
+	if !strings.Contains(apiBase, "://") {
+		apiBase = "https://" + apiBase
+	}
+	rest := apiBase[strings.Index(apiBase, "://")+3:]
+	apiHost := strings.ToLower(strings.SplitN(rest, "/", 2)[0])
+	apiHost = strings.SplitN(apiHost, ":", 2)[0]
+	if apiHost == "" || !sameProviderDomain(host, apiHost) {
+		return "https://" + host
+	}
+	return apiBase
+}
+
+func sameProviderDomain(a, b string) bool {
+	if a == b || strings.HasSuffix(a, "."+b) || strings.HasSuffix(b, "."+a) {
+		return true
+	}
+	lastTwo := func(h string) string {
+		parts := strings.Split(h, ".")
+		if len(parts) <= 2 {
+			return h
+		}
+		return strings.Join(parts[len(parts)-2:], ".")
+	}
+	return lastTwo(a) == lastTwo(b)
+}
+
 // pushProviderConfig tells the relay forwarder which provider host /
-// API base to use, so GUI trunk/settings values take effect without
-// editing forwarder environment variables on the router/PC.
+// API base to use, so GUI trunk values take effect without editing
+// forwarder environment variables on the router/PC. The trunk host
+// always wins: settings/provider defaults never override it.
 func pushProviderConfig(host, apiBase string) error {
-	if host == "" && apiBase == "" {
+	host = strings.TrimSpace(strings.ToLower(host))
+	if host == "" && strings.TrimSpace(apiBase) == "" {
 		return nil
 	}
-	if apiBase == "" && host != "" {
-		apiBase = "https://" + host
-	}
+	apiBase = normalizeApiBase(host, apiBase)
 	body, _ := json.Marshal(map[string]string{"provider_host": host, "provider_api_base": apiBase})
 	client := &http.Client{Timeout: 10 * time.Second}
 	req, err := http.NewRequest("POST", balanceProxyBase()+"/provider-config", bytes.NewReader(body))
