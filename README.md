@@ -104,6 +104,12 @@ On any Linux or FreeBSD server:
 wget -O - https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/install-server.sh | sh
 ```
 
+Windows server (PowerShell, no WSL, no administrator rights):
+
+```powershell
+irm https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/install-server.ps1 -OutFile $env:TEMP\install-server.ps1; & $env:TEMP\install-server.ps1
+```
+
 The installer clones this repository, builds the engine with the GUI panel
 embedded, generates the admin password and relay token, starts the services,
 and prints the panel URL, credentials, and the ready-to-copy relay command.

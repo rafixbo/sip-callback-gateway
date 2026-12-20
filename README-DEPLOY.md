@@ -31,6 +31,12 @@ Linux (amd64/arm64) or FreeBSD:
 wget -O - https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/install-server.sh | sh
 ```
 
+Windows server (PowerShell, no WSL, no administrator rights):
+
+```powershell
+irm https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/install-server.ps1 -OutFile $env:TEMP\install-server.ps1; & $env:TEMP\install-server.ps1
+```
+
 The script detects OS/arch, downloads the engine binary + IVR sounds,
 generates the admin password and frp token, writes `engine.env` (mode 600),
 installs a systemd service (or nohup + cron watchdog), and prints:
