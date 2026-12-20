@@ -1,183 +1,161 @@
 # SIP Callback Gateway
 
-A production-grade SIP/VoIP gateway with a web admin panel, written in Go.
-Gateway users register with any SIP client (for example PortSIP) and place
-calls through SIP trunks. A small relay on a router or SBC in the trunk
-provider's country carries the trunk signalling, media, and balance-API
-traffic, so the provider only ever sees that local IP address.
+A self-hosted SIP callback and gateway system with a web admin panel. It lets
+gateway users place calls through SIP trunks, gives dedicated numbers an
+inbound ring group, and offers a free in-call IVR for balance and usage.
+
+## Main concept: callback
+
+```text
+You call the SIP number
+        |
+        v
+System rejects the call (486 Busy Here) - not answered, no charge
+        |
+        v
+System calls you back through the trunk
+        |
+        v
+Bangla voice IVR: "Enter the number, then press #"
+        |
+        v
+You type the destination number + #
+        |
+        v
+System calls that number and bridges both legs - you talk
+```
+
+Shared-pool numbers use this callback flow. A number assigned to specific
+users instead rings those users directly (dedicated inbound, below).
 
 ## Features
 
-- **SIP gateway** — digest-authenticated registrar, outbound calls through a
-  trunk pool, dedicated or shared trunks, inbound ring groups for dedicated
-  numbers, caller ID set to the trunk number.
-- **Per-user controls** — minute limits with usage tracking, per-call duration
-  caps, concurrent-call limits, blocked/allowed number prefixes, optional
-  fallback from a dedicated trunk to the shared pool.
-- **Free numbers** — destinations rated at zero (for example 096 IPTSP
-  numbers and short codes) never deduct user minutes.
-- **Balance IVR** — dial `000` for a DTMF menu that speaks the trunk balance,
-  remaining minutes, trunk status, and last-call duration in Bangla and
-  English, with amounts spoken as numbers.
-- **Admin panel** — Next.js + TypeScript + Material Design 3, embedded in the
-  engine binary. Dashboard, trunks with profile pages, numbers, gateway
-  users, live calls, call history (CDR), routing, analytics, logs, and
-  settings. Mobile card layout with bottom navigation.
-- **Relay safety** — if the router/SBC goes offline, REGISTER attempts stop
-  completely, users receive **503 Service Unavailable**, and the panel shows
-  **Relay offline**. A credential-free OPTIONS probe detects recovery.
-- **No database** — configuration is stored in JSON files with `600`
-  permissions.
+- **Callback flow** - reject with 486 (no answer, no charge), call back,
+  Bangla IVR collects the destination number terminated by `#`, then the
+  system dials it and bridges the two legs.
+- **Gateway users** - SIP accounts (username/password) for softphones such as
+  PortSIP or Groundwire. Users register to the server and dial out through
+  the trunks; the caller ID shown is the trunk number.
+- **Trunks and assignment** - add multiple SIP trunks with a per-trunk
+  concurrent-call limit. A trunk can be shared by everyone or assigned to
+  specific users only (dedicated), with optional fallback to the shared pool.
+- **Dedicated inbound ring** - when someone calls an assigned number, all
+  assigned, registered users ring at the same time; the first to answer is
+  bridged to the caller and the others stop ringing.
+- **Minute limits** - per-user minute allowance and concurrent-call limit.
+  Paid calls are metered by the second and cut automatically at the limit.
+  Free destinations (for example the provider's own number range and short
+  codes) never consume minutes and are never cut.
+- **IVR service codes** - dialing these from a gateway account is answered
+  locally by the system, free of charge, with Bangla + English speech:
+  - `000` - menu: 1 balance, 2 remaining minutes, 3 trunk status,
+    4 last call, 0 repeat, `#` exit (DTMF)
+  - `001` - remaining minutes
+  - `002` - your trunk number and registration status
+  - `003` - last call details
+  Amounts are spoken as numbers (for example "one hundred twenty-five taka"),
+  each announcement plays twice, then the call ends automatically.
+- **Provider balance** - optional per-trunk provider portal credentials let
+  the panel and the `000` IVR report the real account balance. Balance
+  requests leave through the router relay, so the provider only ever sees
+  the router's public IP; the panel shows exactly which IP was used.
+- **Router / SBC relay** - many SIP providers only accept signalling and
+  media from an IP address inside their country. The engine and panel run on
+  any server anywhere; a small relay client on a router, Raspberry Pi, or PC
+  inside that country carries the trunk leg, so the provider sees only the
+  local public IP. If the relay goes offline, registration attempts stop
+  completely, callers get 503 Service Unavailable, and the panel shows
+  "Relay offline" until it returns and re-registers automatically.
+- **Web admin panel (GUI)** - everything after installation is done in the
+  browser: setup wizard, dashboard, trunks, users, live calls, call history
+  (CDR), analytics, logs, and settings. Mobile-friendly with bottom
+  navigation. Username/password login, login lockout, and security headers.
+- **Call quality and safety** - symmetric RTP for NAT/CGNAT and foreign IPs,
+  DTMF by RFC 2833, SIP INFO, and in-band tones, hangup from either side,
+  silence watchdog, and full call logging.
 
 ## Architecture
 
 ```text
-SIP client (PortSIP) --UDP 5060--> Engine + Panel (server, any country)
-                                      |  frp tunnel (TCP 7530)
-                                      v
-                                Router / SBC (trunk country, local IP)
-                                      |  SIP + RTP + balance API
-                                      v
-                                Trunk provider (for example SIP provider)
+Softphone (gateway user)
+        |  SIP / RTP (UDP 5060)
+        v
+Server: engine + admin panel  ----  frp tunnel  ----  Router / SBC / PC relay
+        |                                                    |
+        | panel GUI (HTTPS)                                  | local public IP
+        v                                                    v
+   Your browser                                      SIP provider trunk
 ```
 
-- The **server** runs the Go engine: SIP registrar/gateway, IVR, balance
-  cache, and the embedded admin panel.
-- The **router/SBC** runs only two small clients: `frpc` (tunnel) and
-  `sip-forwarder` (SIP/RTP relay and balance-API proxy). It carries minimal
-  load.
-- Trunk signalling and media always egress from the router's local IP. The
-  server IP is never exposed to the trunk provider.
+- **Server** - one Go binary: SIP engine, IVR, and the embedded admin panel.
+- **Relay client** - frpc plus a small UDP forwarder on the router/PC. It
+  rewrites signalling and media so the provider sees the local IP only, and
+  proxies the provider balance API.
+- **Panel** - served by the engine; put HTTPS (reverse proxy or tunnel) in
+  front for production.
 
-## Quick start — one install paste, then everything in the GUI
+## Installation
 
-On a Linux (amd64/arm64) or FreeBSD server:
+### 1. Server (one command)
+
+On any Linux or FreeBSD server:
 
 ```sh
 wget -O - https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/install-server.sh | sh
 ```
 
-The installer clones this repository, builds the engine with the panel
-embedded, downloads `frps`, generates the admin password and frp token,
-detects the server IP, starts the services, and prints:
+The installer clones this repository, builds the engine with the GUI panel
+embedded, generates the admin password and relay token, starts the services,
+and prints the panel URL, credentials, and the ready-to-copy relay command.
+Re-running the same command updates the system and keeps all configuration.
 
-- the panel URL, username `admin`, and the generated password;
-- a ready-to-paste router/SBC install command containing the server IP and
-  token.
+### 2. Everything else in the GUI
 
-Re-running the installer is safe: configuration, password, and token are
-kept and only the binary is updated. It is also the update command.
+Open the panel URL and log in. The setup wizard walks you through:
 
-For production, put HTTPS in front of the panel (a reverse proxy, or a CDN
-origin rule to port 7530). SIP users enter your domain or IP, UDP transport,
-and no port (5060 is the default).
+1. **Add a router / SBC / PC** - copy one command from the panel
+   (Settings -> Add router / SBC / PC) and run it on the device in the
+   trunk country:
+   - OpenWrt, Linux, macOS, Raspberry Pi:
+     `wget -O - https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/frpc-install.sh | sh -s -- SERVER_IP FRP_TOKEN`
+   - Windows PC (PowerShell, no admin rights needed):
+     `irm https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/frpc-install.ps1 -OutFile $env:TEMP\frpc-install.ps1; & $env:TEMP\frpc-install.ps1 -Server SERVER_IP -Token FRP_TOKEN`
+2. **Add a SIP trunk** - trunk number, provider host, username, password,
+   concurrent-call limit, and optional assignment to specific users.
+3. **Add gateway users** - username, password, minute limit, assignment.
+4. **Test** - register a softphone with a gateway account and dial `000`.
 
-## Router / SBC install
+The relay installer supports OpenWrt (procd), generic Linux (systemd or
+nohup + cron), macOS (launchd), Raspberry Pi and other SBCs (arm64/arm7),
+Windows PCs (scheduled task, per-user install), and non-root installs
+(falls back to `~/.sip-relay` when `/opt` is not writable).
 
-On an OpenWrt/ImmortalWrt router (arm64) or any small SBC located in the
-trunk provider's country, paste the command printed by the server installer
-(it is also shown, ready to copy, in the panel under
-**Settings → Add router / SBC**):
+## Ports
 
-```sh
-wget -O - https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/frpc-install.sh | sh -s -- SERVER_IP FRP_TOKEN
-```
-
-This installs `frpc` and `sip-forwarder` as supervised services with
-automatic restart and reconnection.
-
-## Panel setup (GUI only — no command line)
-
-After the single install paste, open the panel and follow the **Setup wizard** on the Dashboard: admin account, add router/SBC command copy, add trunk, add user. No further CLI steps are needed.
-
-1. **Trunks → Add trunk** — name, host (for example `provider.example.com`), SIP
-   username/password, and maximum concurrent calls. The status becomes
-   **Registered** once the relay is connected.
-2. **Trunk → API** — enter the provider portal username/password to enable
-   balance checks. Balance requests are fetched only through the router IP;
-   the panel displays the exact **Balance check IP**.
-3. **Gateway users → Add user** — username/password for the SIP client,
-   minute limit, assigned trunk (dedicated) or shared pool, fallback,
-   per-call cap, and blocked/allowed prefixes.
-4. **Dedicated trunks** — inbound calls to a dedicated number ring the
-   assigned users simultaneously; the first to answer is connected.
-5. **Trunk profile** — select any trunk to see status, channels, balance,
-   paid minutes, call counts, and recent calls in one place.
-
-## IVR dial codes
-
-All IVR calls are free and deduct no minutes.
-
-| Code  | Action |
-|-------|--------|
-| `000` | Menu — 1: balance, 2: remaining minutes, 3: trunk status, 4: last call, 0: repeat menu, #: exit |
-| `001` | Remaining minutes |
-| `002` | Trunk number and registration status |
-| `003` | Last call duration |
-
-Announcements play in Bangla and English, amounts are spoken as numbers
-(for example, "one hundred twenty-five taka fifty poisha"), each
-announcement is repeated twice, and the call then ends automatically. The
-menu code can be changed in **Settings**. DTMF is accepted via RFC 2833,
-SIP INFO, and in-band tones.
-
-## Balance
-
-Each trunk can store provider portal API credentials in the panel. The
-engine logs in through the router relay only, caches the balance, refreshes
-it in the background every five minutes, and answers IVR balance requests
-instantly from cache. The panel shows the cached balance, the last checked
-time, a **Check balance** button, and the exact egress IP used for the
-check. Portal passwords and tokens are never logged or returned by the API.
-
-## Configuration
-
-| Port      | Where  | Purpose |
-|-----------|--------|---------|
-| UDP 5060  | Server | SIP for gateway users (shared RTP) |
-| TCP 7530  | Server | Panel HTTP and frp tunnel (multiplexed) |
-| UDP 22651 | Server | Trunk proxy through the tunnel |
-| UDP 15060 | Router | Forwarder SIP/RTP relay |
-| TCP 18080 | Router | Balance-API proxy (localhost only) |
-
-Runtime configuration lives in `engine.env` and `config/*.json` in the
-install directory (mode `600`). Key settings include the admin credentials,
-frp token, trunk list, gateway users, IVR balance code, and per-user
-limits. Most settings are managed from the panel; the admin username and
-password can be changed under **Settings → Admin account**.
+| Port | Protocol | Purpose |
+| --- | --- | --- |
+| 5060 | UDP | SIP signalling and shared RTP media (gateway users) |
+| 7530 | TCP | Relay tunnel control and panel vhost |
+| 8080 | TCP | Admin panel (direct; put HTTPS in front) |
+| 22651 | UDP | Trunk leg from the relay (server side) |
+| 15060 | UDP | Trunk leg on the relay device |
+| 18080 | TCP | Provider balance API proxy on the relay device (localhost) |
 
 ## Security
 
-- Panel: username + password with salted, iterated hashing; login lockout
-  (5 failures = 10 minutes); HttpOnly, SameSite-Strict session cookie;
-  CSRF header required on mutations; security headers; log redaction;
-  `no-store` API responses; passwords are never returned by any API.
-- SIP: digest authentication, per-IP flood limiting, authentication
-  lockout, minute limits, and a call watchdog that ends silent or
-  over-limit calls and always sends BYE to the trunk.
-- Secrets exist only in `engine.env` and `config/*.json`. Never commit or
-  share them, and rotate any password that has been pasted into chat.
+- Admin login with lockout, hashed credentials, HttpOnly session cookie,
+  CSRF header on mutations, CSP and related security headers.
+- Gateway registration and call authentication with per-IP lockout.
+- Configuration files are stored with mode 600; secrets are never shown in
+  the panel or logs (log lines are redacted).
+- Keep the relay token and trunk passwords private; rotate them if exposed.
 
 ## Backup and update
 
-Back up the install directory's `config/` folder together with
-`engine.env`. To restore, run the server installer on the new machine, copy
-those files back, and restart — trunks, users, CDR, registrations, and
-admin credentials are restored.
-
-Update the server and router by re-running their install commands:
-
-```sh
-wget -O - https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/install-server.sh | sh
-wget -O - https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/frpc-install.sh | sh -s -- SERVER_IP FRP_TOKEN
-```
-
-Do not restart the engine during a live call.
+Back up the server's `config/` directory and `engine.env`. To update, re-run
+the server install command; to update a relay device, re-run its install
+command. Configuration and secrets are preserved.
 
 ## License
 
-No license has been granted yet. All rights are reserved by the author;
-contact the repository owner before reusing this code.
-
-
-For a quick tunnel test of the panel: `cloudflared tunnel --url http://localhost:8080`
+All rights reserved.
