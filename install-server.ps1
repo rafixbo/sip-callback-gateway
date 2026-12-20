@@ -19,7 +19,7 @@ $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $FrpVersion = "0.72.1"
-$ReleaseBase = "https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.3"
+$ReleaseBase = "https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.4"
 
 $NativeArch = $env:PROCESSOR_ARCHITEW6432
 if (-not $NativeArch) { $NativeArch = $env:PROCESSOR_ARCHITECTURE }
@@ -49,7 +49,8 @@ Expand-Archive -Path $SoundsZip -DestinationPath (Join-Path $InstallDir "sounds"
 
 # frps relay server
 $FrpZip = Join-Path $env:TEMP "frp-server.zip"
-Get-File "https://github.com/fatedier/frp/releases/download/v$FrpVersion/frp_${FrpVersion}_windows_$Arch.zip" $FrpZip
+try { Get-File "$ReleaseBase/frp_${FrpVersion}_windows_$Arch.zip" $FrpZip }
+catch { Get-File "https://github.com/fatedier/frp/releases/download/v$FrpVersion/frp_${FrpVersion}_windows_$Arch.zip" $FrpZip }
 $FrpTmp = Join-Path $env:TEMP "frp-server-extract"
 if (Test-Path $FrpTmp) { Remove-Item -Recurse -Force $FrpTmp }
 Expand-Archive -Path $FrpZip -DestinationPath $FrpTmp -Force

@@ -21,8 +21,10 @@
 set -eu
 
 FRP_VERSION="0.72.1"
-FRP_BASE="https://github.com/fatedier/frp/releases/download/v${FRP_VERSION}"
-FORWARDER_BASE="https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.3"
+RELEASE_BASE="https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.4"
+FRP_BASE="$RELEASE_BASE"
+FRP_UPSTREAM="https://github.com/fatedier/frp/releases/download/v${FRP_VERSION}"
+FORWARDER_BASE="$RELEASE_BASE"
 
 usage() {
     echo "Usage: sh frpc-install.sh SERVER_IP FRP_TOKEN [PROVIDER_HOST]" >&2
@@ -112,7 +114,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
 
 FRP_ASSET="frp_${FRP_VERSION}_${OS}_${FRP_ARCH}.tar.gz"
 echo "Downloading $FRP_ASSET ..."
-download "$FRP_BASE/$FRP_ASSET" "$TMP_DIR/$FRP_ASSET" || exit 1
+download "$FRP_BASE/$FRP_ASSET" "$TMP_DIR/$FRP_ASSET" || download "$FRP_UPSTREAM/$FRP_ASSET" "$TMP_DIR/$FRP_ASSET" || exit 1
 mkdir -p "$TMP_DIR/frp"
 tar -xzf "$TMP_DIR/$FRP_ASSET" -C "$TMP_DIR/frp"
 FRPC_SRC=$(find "$TMP_DIR/frp" -type f -name frpc | head -n 1)

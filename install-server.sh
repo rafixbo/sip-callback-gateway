@@ -25,8 +25,11 @@ cp "$SRC"/sounds/*.wav "$DIR/sounds/" 2>/dev/null || true
 # 3. frps relay server binary
 if [ ! -x "$DIR/frps" ]; then
   FRP_VER="0.72.1"
-  wget -q -O /tmp/frp.tgz "https://github.com/fatedier/frp/releases/download/v$FRP_VER/frp_${FRP_VER}_${OS}_${ARCH}.tar.gz" \
-    && tar -xzf /tmp/frp.tgz -C /tmp && cp /tmp/frp_${FRP_VER}_${OS}_${ARCH}/frps "$DIR/frps" && chmod +x "$DIR/frps" \
+  FRP_ARCH="$ARCH"; [ "$ARCH" = arm7 ] && FRP_ARCH=arm_hf
+  FRP_ASSET="frp_${FRP_VER}_${OS}_${FRP_ARCH}.tar.gz"
+  { wget -q -O /tmp/frp.tgz "https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.4/$FRP_ASSET" \
+      || wget -q -O /tmp/frp.tgz "https://github.com/fatedier/frp/releases/download/v$FRP_VER/$FRP_ASSET"; } \
+    && tar -xzf /tmp/frp.tgz -C /tmp && cp /tmp/frp_${FRP_VER}_${OS}_${FRP_ARCH}/frps "$DIR/frps" && chmod +x "$DIR/frps" \
     || echo "WARN: frps download failed - router relay will not connect until frps is placed in $DIR"
 fi
 # 4. Secrets + server IP (generate once, keep on re-run)

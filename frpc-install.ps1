@@ -33,8 +33,10 @@ $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $FrpVersion = "0.72.1"
-$FrpBase = "https://github.com/fatedier/frp/releases/download/v$FrpVersion"
-$ForwarderBase = "https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.3"
+$ReleaseBase = "https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.4"
+$FrpBase = $ReleaseBase
+$FrpUpstream = "https://github.com/fatedier/frp/releases/download/v$FrpVersion"
+$ForwarderBase = $ReleaseBase
 
 if ($Server -notmatch '^[A-Za-z0-9._:-]+$') { throw "Server contains unsupported characters." }
 if ($ProviderHost -notmatch '^[A-Za-z0-9._-]+$') { throw "ProviderHost contains unsupported characters." }
@@ -68,7 +70,8 @@ try {
     $FrpAsset = "frp_${FrpVersion}_windows_${Arch}.zip"
     Write-Host "Downloading $FrpAsset ..."
     $FrpZip = Join-Path $TempDir $FrpAsset
-    Invoke-WebRequest -Uri "$FrpBase/$FrpAsset" -OutFile $FrpZip -UseBasicParsing
+    try { Invoke-WebRequest -Uri "$FrpBase/$FrpAsset" -OutFile $FrpZip -UseBasicParsing }
+    catch { Invoke-WebRequest -Uri "$FrpUpstream/$FrpAsset" -OutFile $FrpZip -UseBasicParsing }
     Expand-Archive -Path $FrpZip -DestinationPath (Join-Path $TempDir "frp") -Force
     $FrpcSrc = Get-ChildItem -Path (Join-Path $TempDir "frp") -Recurse -Filter "frpc.exe" |
         Select-Object -First 1
