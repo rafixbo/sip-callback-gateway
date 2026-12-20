@@ -63,8 +63,7 @@ type GwUser = {
 };
 type ActiveCall = {
   user: string; dest: string; trunk: string; answered: boolean;
-  duration_sec: number; direction?: string; started_at?: string;
-  client_ip?: string; codec?: string; bytes_rx?: number; bytes_tx?: number;
+  duration_sec: number; direction?: string;
 };
 type Cdr = {
   user: string; dest: string; trunk: string; start: string; date?: string;
@@ -104,6 +103,10 @@ async function api(path: string, opts?: RequestInit) {
 const fmtDur = (s: number) =>
   `${Math.floor((s || 0) / 60)}m ${String((s || 0) % 60).padStart(2, "0")}s`;
 const mono = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" } as const;
+const relayCmdSh = (ip: string, tok: string) =>
+  `wget -O - https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/frpc-install.sh | sh -s -- ${ip || "SERVER_IP"} ${tok || "FRP_TOKEN"}`;
+const relayCmdPs = (ip: string, tok: string) =>
+  `irm https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/frpc-install.ps1 -OutFile $env:TEMP\\frpc-install.ps1; & $env:TEMP\\frpc-install.ps1 -Server ${ip || "SERVER_IP"} -Token ${tok || "FRP_TOKEN"}`;
 
 // ---------- theme: M3 tonal surfaces around flat pink ----------
 function buildTheme(dark: boolean) {
@@ -116,8 +119,8 @@ function buildTheme(dark: boolean) {
       },
       secondary: { main: dark ? "#E2BDC4" : "#77565E", contrastText: dark ? "#442930" : "#FFFFFF" },
       background: dark
-        ? { default: "#12161D", paper: "#1B222D" }
-        : { default: "#F2F4F8", paper: "#FFFFFF" },
+        ? { default: "#191114", paper: "#241A1E" }
+        : { default: "#FFF8F9", paper: "#FFFFFF" },
       text: dark
         ? { primary: "#F1DEE2", secondary: "#D8C1C6" }
         : { primary: "#24181B", secondary: "#6E555B" },
@@ -131,7 +134,7 @@ function buildTheme(dark: boolean) {
         focus: dark ? "rgba(255,177,195,0.16)" : "rgba(217,52,94,0.14)",
       },
     },
-    shape: { borderRadius: 8 },
+    shape: { borderRadius: 12 },
     typography: {
       fontFamily: "Inter, 'Segoe UI', system-ui, Roboto, sans-serif",
       button: { textTransform: "none", fontWeight: 700 },
@@ -154,14 +157,14 @@ function buildTheme(dark: boolean) {
       MuiCard: {
         styleOverrides: {
           root: {
-            borderRadius: 10, boxShadow: "0 1px 3px rgba(16,24,40,0.08)",
-            border: `1px solid ${dark ? "#2A3442" : "#E2E8F0"}`,
-            backgroundColor: dark ? "#1B222D" : "#FFFFFF",
+            borderRadius: 16, boxShadow: "none",
+            border: `1px solid ${dark ? "#3D2C32" : "#EBDCE0"}`,
+            backgroundColor: dark ? "#241A1E" : "#FFFFFF",
           },
         },
       },
       MuiButton: { styleOverrides: { root: {
-        borderRadius: 8, boxShadow: "none", minHeight: 44, paddingInline: 16,
+        borderRadius: 999, boxShadow: "none", minHeight: 44, paddingInline: 16,
         transition: "transform .15s ease, background-color .15s ease",
         "&:hover": { transform: "translateY(-1px)" },
         "&:active": { transform: "scale(.97)" },
@@ -172,6 +175,9 @@ function buildTheme(dark: boolean) {
       MuiPaginationItem: { styleOverrides: { root: { minWidth: 44, minHeight: 44 } } },
       MuiCardContent: { styleOverrides: { root: {
         "@media (max-width:600px)": { padding: 16, "&:last-child": { paddingBottom: 16 } },
+      } } },
+      MuiTableCell: { styleOverrides: { root: {
+        "@media (max-width:600px)": { padding: "8px 10px" },
       } } },
       MuiDialogContent: { styleOverrides: { root: {
         overflowY: "auto", WebkitOverflowScrolling: "touch",
@@ -193,12 +199,7 @@ function buildTheme(dark: boolean) {
       MuiTextField: {
         styleOverrides: { root: { "& .MuiOutlinedInput-root": { borderRadius: 12 } } },
       },
-      MuiListItemButton: { styleOverrides: { root: { borderRadius: 8, minHeight: 44 } } },
-      MuiTableHead: { styleOverrides: { root: { "& .MuiTableCell-root": {
-        backgroundColor: dark ? "#232D3A" : "#EEF2F7", fontWeight: 800, fontSize: 12,
-        textTransform: "uppercase", letterSpacing: 0.4, color: dark ? "#C6D2E0" : "#475569",
-        borderBottom: `2px solid ${dark ? "#2A3442" : "#D9E2EC"}` } } } },
-      MuiTableCell: { styleOverrides: { root: { fontSize: 13.5, "@media (max-width:600px)": { padding: "8px 10px" } } } },
+      MuiListItemButton: { styleOverrides: { root: { borderRadius: 999, minHeight: 48 } } },
       MuiMenu: { styleOverrides: { paper: { maxWidth: "calc(100vw - 24px)" } } },
       MuiMenuItem: { styleOverrides: { root: { minHeight: 48, whiteSpace: "normal" } } },
     },
@@ -352,6 +353,8 @@ export default function Page() {
   const [query, setQuery] = useState("");
   const [toast, setToast] = useState("");
   const [trunks, setTrunks] = useState<Trunk[]>([]);
+  const [serverIp, setServerIp] = useState("");
+  const [frpToken, setFrpToken] = useState("");
   const [users, setUsers] = useState<GwUser[]>([]);
   const [calls, setCalls] = useState<ActiveCall[]>([]);
   const [cdr, setCdr] = useState<Cdr[]>([]);
@@ -365,8 +368,6 @@ export default function Page() {
   const [balanceCode, setBalanceCode] = useState("000");
   const [checkingBalance, setCheckingBalance] = useState("");
   const [balanceEgressIp, setBalanceEgressIp] = useState("");
-  const [serverIp, setServerIp] = useState("");
-  const [frpToken, setFrpToken] = useState("");
   const [balanceEgressCheckedAt, setBalanceEgressCheckedAt] = useState("");
   const [balanceEgressError, setBalanceEgressError] = useState("");
 
@@ -431,11 +432,13 @@ export default function Page() {
       setOnline(true);
       setLoadError("");
       setTrunks(r.data.trunks || []);
+      setServerIp(r.data.server_ip || "");
+      setFrpToken(r.data.frp_token || "");
       setUsers(r.data.users || []);
       setCalls(r.data.active_calls || []);
       setCdr(r.data.cdr || []);
       if (r.data.balance_code) setBalanceCode(r.data.balance_code);
-      setBalanceEgressIp(r.data.balance_egress_ip || ""); setServerIp(r.data.server_ip || ""); setFrpToken(r.data.frp_token || "");
+      setBalanceEgressIp(r.data.balance_egress_ip || "");
       setBalanceEgressCheckedAt(r.data.balance_egress_checked_at || "");
       setBalanceEgressError(r.data.balance_egress_error || "");
       if (r.data.admin_username) { setAdminUser(r.data.admin_username); setNewUser(r.data.admin_username); }
@@ -608,8 +611,7 @@ export default function Page() {
   }, [paletteQuery, trunks, users]);
 
   const sidebar = (
-    <Box sx={{ width: { xs: "min(82vw, 280px)", md: 248 }, p: 2, height: "100%", display: "flex", flexDirection: "column",
-      bgcolor: "#16233A", color: "#E8EEF6" }}
+    <Box sx={{ width: { xs: "min(82vw, 280px)", md: 240 }, p: 2, height: "100%", display: "flex", flexDirection: "column" }}
       component="nav" aria-label="Main">
       <Stack direction="row" spacing={1.5} alignItems="center" sx={{ px: 1, py: 1.5 }}>
         <Box sx={{ width: 38, height: 38, borderRadius: 2.5, bgcolor: "primary.main", color: "#fff", display: "grid", placeItems: "center" }}>
@@ -617,7 +619,7 @@ export default function Page() {
         </Box>
         <Box>
           <Typography fontWeight={800} lineHeight={1.15}>SIP Admin</Typography>
-          <Typography variant="caption" sx={{ color: "#93A5BC" }}>Gateway console</Typography>
+          <Typography variant="caption" color="text.secondary">Gateway console</Typography>
         </Box>
       </Stack>
       <List sx={{ mt: 1 }}>
@@ -627,9 +629,7 @@ export default function Page() {
             <ListItemButton key={n.id} selected={active} aria-current={active ? "page" : undefined}
               onClick={() => { setSection(n.id); setDrawer(false); }}
               sx={{
-                borderRadius: 8, mb: 0.5, px: 2, color: "#C9D6E6",
-                "& .MuiListItemIcon-root": { color: "#8FA6BF" },
-                "&:hover": { bgcolor: "rgba(255,255,255,0.07)" },
+                borderRadius: 999, mb: 0.5, px: 2,
                 "&.Mui-selected": {
                   bgcolor: "primary.main", color: "primary.contrastText",
                   "&:hover": { bgcolor: "primary.dark" },
@@ -647,8 +647,8 @@ export default function Page() {
       </List>
       <Box sx={{ mt: "auto", px: 1 }}>
         <StatusChip ok={online} label={online ? "Live" : "Reconnecting"} color={online ? "success" : "warning"} />
-        <Typography variant="caption" display="block" sx={{ mt: 1, color: "#93A5BC", ...mono }}>
-          sip.example.com (UDP, no port needed)
+        <Typography variant="caption" display="block" color="text.secondary" sx={{ mt: 1, ...mono }}>
+          your server address (UDP, no port needed)
         </Typography>
       </Box>
     </Box>
@@ -1003,37 +1003,33 @@ export default function Page() {
   };
 
   const callsTable = () => isMobile ? callsCards : (
-    <Table size="small" aria-label="Active calls" sx={{ minWidth: 980 }}>
+    <Table size="small" aria-label="Live calls" sx={{ minWidth: 520 }}>
       <TableHead>
         <TableRow>
-          <TableCell>#</TableCell><TableCell>Date</TableCell><TableCell>Caller</TableCell>
-          <TableCell>Callee</TableCell><TableCell>Direction</TableCell><TableCell>Client IP</TableCell>
-          <TableCell>Codec</TableCell><TableCell>Bytes Rx/Tx</TableCell>
-          <TableCell>Duration</TableCell><TableCell>Status</TableCell>
+          <TableCell>Caller</TableCell><TableCell>Callee</TableCell>
+          <TableCell>Direction</TableCell><TableCell>Trunk</TableCell>
+          <TableCell align="right">Duration</TableCell>
         </TableRow>
       </TableHead>
       <TableBody>
         {calls.map((c, i) => (
           <TableRow key={i} hover>
-            <TableCell>{i + 1}</TableCell>
-            <TableCell sx={mono}>{c.started_at || "-"}</TableCell>
-            <TableCell><Typography fontWeight={700} sx={mono}>{c.trunk || c.user}</Typography>
-              <Typography variant="caption" color="text.secondary">{c.user}</Typography></TableCell>
+            <TableCell><Typography fontWeight={700}>{c.user}</Typography></TableCell>
             <TableCell sx={mono}>{c.dest}</TableCell>
             <TableCell>{directionChip(c.direction)}</TableCell>
-            <TableCell sx={mono}>{c.client_ip || "-"}</TableCell>
-            <TableCell>{c.codec || "G.711"}</TableCell>
-            <TableCell sx={mono}>{(c.bytes_rx || 0).toLocaleString()}/{(c.bytes_tx || 0).toLocaleString()}</TableCell>
-            <TableCell sx={{ ...mono, fontWeight: 800 }}>{c.answered ? fmtDur(liveDuration(c)) : "00:00"}</TableCell>
-            <TableCell><StatusChip ok={c.answered} label={c.answered ? "Active" : "Ringing"} color={c.answered ? "success" : "warning"} /></TableCell>
+            <TableCell sx={mono}>{c.trunk || "-"}</TableCell>
+            <TableCell align="right">
+              <StatusChip ok={c.answered} label={c.answered ? fmtDur(liveDuration(c)) : "Ringing"} />
+            </TableCell>
           </TableRow>
         ))}
         {calls.length === 0 && (
-          <TableRow><TableCell colSpan={10}><EmptyState text="No active calls right now." /></TableCell></TableRow>
+          <TableRow><TableCell colSpan={5}><EmptyState text="No calls right now." /></TableCell></TableRow>
         )}
       </TableBody>
     </Table>
   );
+
 
   const callsCards = (
     <Stack spacing={2}>
@@ -1153,26 +1149,12 @@ export default function Page() {
             {(trunks.length === 0 || users.length === 0) && (
               <Card><CardContent>
                 <Typography variant="h6" fontWeight={800}>Setup wizard</Typography>
-                <Typography color="text.secondary" sx={{ mb: 2 }}>Everything is done here in the panel — no command line needed after the one install paste.</Typography>
-                <Stack spacing={1.5}>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                    <Chip label="1" color="primary" size="small" /><Typography>Admin account — done. Change it anytime in Settings.</Typography>
-                  </Stack>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                    <Chip label="2" color="primary" size="small" /><Typography>Add your router / SBC — copy the ready command (real server IP and token filled in) and paste it on the router once.</Typography>
-                    <Button size="small" variant="outlined" onClick={() => copyText(`wget -O - https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/frpc-install.sh | sh -s -- ${serverIp || "SERVER_IP"} ${frpToken || "FRP_TOKEN"}`, "Router install command")}>Copy router command</Button>
-                  </Stack>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                    <Chip label="3" color={trunks.length ? "success" : "primary"} size="small" /><Typography>{trunks.length ? "Trunk added." : "Add your SIP trunk."}</Typography>
-                    <Button size="small" variant="outlined" onClick={() => setSection("trunks")}>Add trunk</Button>
-                  </Stack>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                    <Chip label="4" color={users.length ? "success" : "primary"} size="small" /><Typography>{users.length ? "Gateway user added." : "Add a gateway user for the SIP app."}</Typography>
-                    <Button size="small" variant="outlined" onClick={() => setSection("users")}>Add user</Button>
-                  </Stack>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                    <Chip label="5" color="primary" size="small" /><Typography>Sign in on the SIP app with the server address in Settings, then dial 000 to test.</Typography>
-                  </Stack>
+                <Typography color="text.secondary" sx={{ mb: 1.5 }}>
+                  1. Add a router / SBC / PC (Settings, copy command) · 2. Add a SIP trunk · 3. Add a gateway user · 4. Test by calling 000
+                </Typography>
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                  <Button variant="contained" onClick={() => copyText(relayCmdSh(serverIp, frpToken), "Router command")}>Copy router command</Button>
+                  <Button variant="outlined" onClick={() => copyText(relayCmdPs(serverIp, frpToken), "Windows command")}>Copy Windows command</Button>
                 </Stack>
               </CardContent></Card>
             )}
@@ -1188,7 +1170,7 @@ export default function Page() {
             </CardContent></Card>
             <Card><CardContent>
               <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" useFlexGap>
-                <Typography variant="h6" fontWeight={800} noWrap sx={{ minWidth: 0, flexShrink: 1, fontSize: { xs: "1.05rem", sm: "1.25rem" } }}>Active Calls</Typography>
+                <Typography variant="h6" fontWeight={800} noWrap sx={{ minWidth: 0, flexShrink: 1, fontSize: { xs: "1.05rem", sm: "1.25rem" } }}>Live calls</Typography>
                 {refreshIndicator}
               </Stack>
               <Box sx={{ overflowX: "auto", maxWidth: "100%", WebkitOverflowScrolling: "touch" }}>{callsTable()}</Box>
@@ -1467,7 +1449,7 @@ export default function Page() {
               </Typography>
               <Stack spacing={1.5}>
                 {[
-                  { label: "Server", value: "sip.example.com" },
+                  { label: "Server", value: serverIp || "sip.example.com" },
                   { label: "Transport", value: "UDP" },
                   { label: "Port", value: "Not required (5060 default)" },
                 ].map((row) => (
@@ -1482,6 +1464,30 @@ export default function Page() {
                       </IconButton>
                     </Tooltip>
                   </Stack>
+                ))}
+              </Stack>
+            </CardContent></Card>
+            <Card><CardContent>
+              <Typography variant="h6" fontWeight={800}>Add router / SBC / PC</Typography>
+              <Typography color="text.secondary" sx={{ mb: 2 }}>
+                Run one command on the device in the trunk country (OpenWrt, Linux, macOS, Raspberry Pi, or Windows PC). It links back to this server automatically.
+              </Typography>
+              <Stack spacing={2}>
+                {[
+                  { label: "Router / Linux / macOS / Raspberry Pi", value: relayCmdSh(serverIp, frpToken) },
+                  { label: "Windows PC (PowerShell)", value: relayCmdPs(serverIp, frpToken) },
+                ].map((row) => (
+                  <Box key={row.label}>
+                    <Typography variant="body2" color="text.secondary">{row.label}</Typography>
+                    <Stack direction="row" alignItems="center" spacing={1}>
+                      <Typography sx={{ ...mono, wordBreak: "break-all", flex: 1 }}>{row.value}</Typography>
+                      <Tooltip title="Copy command">
+                        <IconButton aria-label={`Copy ${row.label} command`} onClick={() => copyText(row.value, row.label)}>
+                          <ContentCopyIcon />
+                        </IconButton>
+                      </Tooltip>
+                    </Stack>
+                  </Box>
                 ))}
               </Stack>
             </CardContent></Card>
@@ -1515,28 +1521,6 @@ export default function Page() {
                   } else setCredErr(r.data.error || "Could not change credentials");
                 }}>Change credentials</Button>
               </Stack>
-            </CardContent></Card>
-            <Card><CardContent>
-              <Typography variant="h6" fontWeight={800}>Add router / SBC</Typography>
-              <Typography color="text.secondary" sx={{ mb: 2 }}>
-                Run this one command on a router or SBC in the trunk country. It installs the relay
-                client and connects back to this server automatically. This command is ready to run: it already contains this server IP and relay token.
-              </Typography>
-              <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
-                <Box sx={{ ...mono, flex: 1, minWidth: 0, overflowX: "auto", whiteSpace: "nowrap",
-                  bgcolor: "action.hover", borderRadius: 1, px: 1.5, py: 1.25, fontSize: 13 }}>
-                  {`wget -O - https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/frpc-install.sh | sh -s -- ${serverIp || "SERVER_IP"} ${frpToken || "FRP_TOKEN"}`}
-                </Box>
-                <Tooltip title="Copy install command">
-                  <IconButton aria-label="Copy router install command"
-                    onClick={() => copyText(`wget -O - https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/frpc-install.sh | sh -s -- ${serverIp || "SERVER_IP"} ${frpToken || "FRP_TOKEN"}`, "Install command")}>
-                    <ContentCopyIcon />
-                  </IconButton>
-                </Tooltip>
-              </Stack>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-                Server install (one command): wget -O - https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/install-server.sh | sh
-              </Typography>
             </CardContent></Card>
             <Card><CardContent>
               <Typography variant="h6" fontWeight={800}>IVR dial codes</Typography>
@@ -1781,10 +1765,10 @@ export default function Page() {
             {trunkDialog?.mode === "add" && (
               <>
                 <Divider />
-                <Typography fontWeight={700}>SIP provider balance API (optional)</Typography>
-                <TextField fullWidth label="SIP provider portal API username" value={tapiuser}
+                <Typography fontWeight={700}>Provider balance API (optional)</Typography>
+                <TextField fullWidth label="Provider portal API username" value={tapiuser}
                   onChange={(e) => setTapiuser(e.target.value)} />
-                <TextField fullWidth label="SIP provider portal API password" type="password" value={tapipass}
+                <TextField fullWidth label="Provider portal API password" type="password" value={tapipass}
                   onChange={(e) => setTapipass(e.target.value)} />
               </>
             )}
@@ -1801,16 +1785,16 @@ export default function Page() {
 
       {/* balance API credentials */}
       <Dialog open={!!apiDialog} onClose={() => setApiDialog(null)} fullWidth maxWidth="sm">
-        <DialogTitle>SIP provider balance API for {apiDialog?.sip_user}</DialogTitle>
+        <DialogTitle>Provider balance API for {apiDialog?.sip_user}</DialogTitle>
         <DialogContent>
           <Stack spacing={2.5} sx={{ mt: 1 }}>
             <Typography color="text.secondary">
               Portal credentials used by the balance IVR. Requests go through the router BD IP only.
               Leave the username empty to remove the credentials.
             </Typography>
-            <TextField fullWidth label="SIP provider portal API username" value={auser}
+            <TextField fullWidth label="Provider portal API username" value={auser}
               onChange={(e) => setAuser(e.target.value)} autoFocus />
-            <TextField fullWidth label="SIP provider portal API password (blank = keep current)" type="password"
+            <TextField fullWidth label="Provider portal API password (blank = keep current)" type="password"
               value={apass} onChange={(e) => setApass(e.target.value)} />
           </Stack>
         </DialogContent>
