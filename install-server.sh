@@ -35,6 +35,8 @@ IP="$(wget -qO- http://api.ipify.org 2>/dev/null || curl -s http://api.ipify.org
 if [ -f "$DIR/engine.env" ]; then
   echo "Existing config kept: $DIR/engine.env"
   grep -q '^SERVER_IP=' "$DIR/engine.env" || echo "SERVER_IP=\"$IP\"" >> "$DIR/engine.env"
+  # Migrate panel off the frps vhost port so tunnels/direct access work.
+  sed -i.bak 's/^PANEL_PORT=7530$/PANEL_PORT=8080/' "$DIR/engine.env" 2>/dev/null || true
 else
   ADMIN_PASSWORD="$(gen | cut -c1-16)"; FRP_TOKEN="$(gen)"
   cat > "$DIR/engine.env" <<EOF
@@ -44,7 +46,7 @@ LOCAL_PORT=5060
 SHARED_RTP=1
 TRUNK_PROXY=127.0.0.1:22651
 TRUNK_MEDIA_PROXY=127.0.0.1:22651
-PANEL_PORT=7530
+PANEL_PORT=8080
 GW_PUBLIC_IP="$IP"
 SERVER_IP="$IP"
 FRP_TOKEN="$FRP_TOKEN"
@@ -92,7 +94,8 @@ fi
 sleep 3
 echo ""
 echo "== Done =="
-echo "Panel:    http://$IP:7530/   (put HTTPS/reverse proxy in front for production)"
+echo "Panel:    http://$IP:8080/   (direct panel port; put HTTPS/reverse proxy in front for production)"
+echo "Tunnel test: cloudflared tunnel --url http://localhost:8080"
 echo "Username: admin"
 echo "Password: $ADMIN_PASSWORD"
 echo "SIP:      users enter $IP (UDP, port 5060)"

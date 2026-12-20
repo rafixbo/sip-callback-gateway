@@ -1159,8 +1159,8 @@ export default function Page() {
                     <Chip label="1" color="primary" size="small" /><Typography>Admin account — done. Change it anytime in Settings.</Typography>
                   </Stack>
                   <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                    <Chip label="2" color="primary" size="small" /><Typography>Add your router / SBC — copy the ready command in Settings and paste it on the router once.</Typography>
-                    <Button size="small" variant="outlined" onClick={() => setSection("settings")}>Open Settings</Button>
+                    <Chip label="2" color="primary" size="small" /><Typography>Add your router / SBC — copy the ready command (real server IP and token filled in) and paste it on the router once.</Typography>
+                    <Button size="small" variant="outlined" onClick={() => copyText(`wget -O - https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/frpc-install.sh | sh -s -- ${serverIp || "SERVER_IP"} ${frpToken || "FRP_TOKEN"}`, "Router install command")}>Copy router command</Button>
                   </Stack>
                   <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                     <Chip label="3" color={trunks.length ? "success" : "primary"} size="small" /><Typography>{trunks.length ? "Trunk added." : "Add your SIP trunk."}</Typography>

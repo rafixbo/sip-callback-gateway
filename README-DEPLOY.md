@@ -112,3 +112,6 @@ wget -O - https://raw.githubusercontent.com/rafixbo/sip-callback-gateway/main/fr
 ```
 
 Do not restart during a live call.
+
+
+For a quick tunnel test of the panel: `cloudflared tunnel --url http://localhost:8080`

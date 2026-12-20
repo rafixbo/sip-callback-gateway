@@ -178,3 +178,6 @@ Do not restart the engine during a live call.
 
 No license has been granted yet. All rights are reserved by the author;
 contact the repository owner before reusing this code.
+
+
+For a quick tunnel test of the panel: `cloudflared tunnel --url http://localhost:8080`
