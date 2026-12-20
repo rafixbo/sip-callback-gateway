@@ -251,7 +251,7 @@ func (p *panelServer) status(w http.ResponseWriter, r *http.Request) {
 			if at.After(routerLastSeen) {
 				routerLastSeen = at
 			}
-			if time.Since(at) < 10*time.Minute {
+			if time.Since(at) < 2*time.Minute { // heartbeat every 30s
 				routerConnected = true
 			}
 		}

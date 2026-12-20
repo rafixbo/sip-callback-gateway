@@ -848,6 +848,7 @@ func (s *Server) ServeForever() error {
 	go s.registerLoop()
 	go s.callWatchdog()
 	go s.prefetchBalancesLoop()
+	go s.routerHeartbeatLoop()
 	var names []string
 	for _, t := range s.trunks {
 		names = append(names, t.User)

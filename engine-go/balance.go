@@ -231,8 +231,15 @@ func balanceEgressInfo() (string, string, string) {
 }
 
 func fetchBalanceEgressIP(base string) (string, error) {
+	return fetchEgressIP(base, false)
+}
+
+// fetchEgressIP reads the router public IP through the relay proxy.
+// force bypasses the cache so the router heartbeat proves the relay
+// is alive right now, not five minutes ago.
+func fetchEgressIP(base string, force bool) (string, error) {
 	egressMu.Lock()
-	if egressIPVal != "" && time.Since(egressIPAt) < egressIPTTL {
+	if !force && egressIPVal != "" && time.Since(egressIPAt) < egressIPTTL {
 		ip := egressIPVal
 		egressMu.Unlock()
 		return ip, nil
@@ -262,10 +269,40 @@ func fetchBalanceEgressIP(base string) (string, error) {
 		return "", err
 	}
 	egressMu.Lock()
+	changed := egressIPVal != ip || egressIPError != ""
 	egressIPVal, egressIPAt, egressIPError = ip, time.Now(), ""
 	egressMu.Unlock()
-	log.Printf("Balance egress IP %s via router", ip)
+	if changed {
+		log.Printf("Router relay connected, egress IP %s via router", ip)
+	}
 	return ip, nil
+}
+
+// routerHeartbeatOnce proves the router/SBC relay is alive by
+// fetching its egress IP through the relay proxy. It needs no trunk
+// and no balance credentials: a fresh install with only the relay
+// client running must already show Router: Connected in the panel.
+func routerHeartbeatOnce(base string) error {
+	_, err := fetchEgressIP(base, true)
+	return err
+}
+
+// routerHeartbeatLoop keeps router.connected/egress_ip/last_seen
+// fresh from the relay alone, every 30 seconds.
+func (s *Server) routerHeartbeatLoop() {
+	wasConnected := false
+	for {
+		err := routerHeartbeatOnce(balanceProxyBase())
+		if err != nil {
+			if wasConnected {
+				log.Printf("Router relay heartbeat failed: %v", err)
+			}
+			wasConnected = false
+		} else {
+			wasConnected = true
+		}
+		time.Sleep(30 * time.Second)
+	}
 }
 
 func storeBalanceError(apiUser string, err error) {
