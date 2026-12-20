@@ -1,0 +1,59 @@
+<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SIP Callback Panel</title><style>
+body{font-family:system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px;background:#fff5f7;color:#222}
+h1{color:#D9345E}label{display:block;margin:12px 0 4px;font-weight:600}
+input,textarea{width:100%;padding:10px;border:1px solid #ddd;border-radius:10px;font-size:16px;box-sizing:border-box}
+button{background:#D9345E;color:#fff;border:0;padding:12px 20px;border-radius:10px;font-size:16px;cursor:pointer;margin-top:14px}
+.card{background:#fff;border:1px solid #f0c9d3;border-radius:14px;padding:18px;margin:14px 0}
+pre{background:#111;color:#0f0;padding:12px;border-radius:10px;white-space:pre-wrap;font-size:13px}
+small{color:#666}.flash{background:#ffe9ef;padding:10px;border-radius:10px}
+</style></head><body>
+<h1>📞 SIP Callback System</h1>
+<p>Call SIP number → reject → callback → number + <b>#</b> → connected.</p>
+<p><small>🌐 Egress IP ekhon: <b>{{egress_ip}}</b> ({{egress_country}}) — SIP provider eitai dekhbe. {% if egress_bd %}✅ Bangladesh — amarip cholbe.{% else %}⚠️ BD na — amarip cholbe na, exit node (ImmortalWrt) diye BD IP lagbe.{% endif %}</small></p>
+<p><small>✨ Notun UI: <a href="/">Material 3 panel</a> (Next.js + TypeScript)</small></p>
+{% with m=get_flashed_messages() %}{% for x in m %}<div class="flash">{{x}}</div>{% endfor %}{% endwith %}
+<div class="card"><form method="post">
+<label>SIP Host (provider domain/IP)</label><input name="sip_host" value="{{store.sip_host}}" placeholder="sip.provider.com" required>
+<label>SIP Username</label><input name="sip_user" value="{{store.sip_user}}" placeholder="your SIP user" required>
+<label>SIP Password</label><input name="sip_pass" type="password" value="{{store.sip_pass}}" placeholder="••••••" required>
+<label>Callback DID / SIP Number (jei number e tumi call diba)</label><input name="sip_did" value="{{store.sip_did}}" placeholder="e.g. 096xxxxxxxx / your DID">
+<label>Allowed numbers — khali rakhle sobai use korte parbe (ek line e ekta)</label>
+<textarea name="allowed_numbers" rows="3" placeholder="01712345678&#10;01898765432">{{store.allowed_numbers|join('\n')}}</textarea>
+<label>Callback delay (seconds)</label><input name="callback_delay" type="number" value="{{store.callback_delay}}" min="0" max="10">
+<h3>🌐 Route — sob traffic kon poth e jabe</h3>
+<label>Proxy mode</label>
+<select name="proxy_mode" style="width:100%;padding:10px;border:1px solid #ddd;border-radius:10px;font-size:16px">
+<option value="direct" {% if store.proxy_mode=='direct' %}selected{% endif %}>direct — kono proxy na</option>
+<option value="socks5" {% if store.proxy_mode=='socks5' %}selected{% endif %}>SOCKS5 proxy</option>
+<option value="tailscale" {% if store.proxy_mode=='tailscale' %}selected{% endif %}>Tailscale exit node</option>
+</select>
+<label>SOCKS5 Host</label><input name="socks5_host" value="{{store.socks5_host}}" placeholder="e.g. 1.2.3.4">
+<label>SOCKS5 Port</label><input name="socks5_port" type="number" value="{{store.socks5_port}}">
+<label>SOCKS5 User (optional)</label><input name="socks5_user" value="{{store.socks5_user}}">
+<label>SOCKS5 Password (optional)</label><input name="socks5_pass" type="password" value="{{store.socks5_pass}}">
+<label>Tailscale Auth Key (tskey-auth-…)</label><input name="tailscale_authkey" type="password" value="{{store.tailscale_authkey}}" placeholder="tskey-auth-…">
+<label>Tailscale Exit Node (naam ba 100.x IP)</label><input name="tailscale_exit_node" value="{{store.tailscale_exit_node}}" placeholder="e.g. my-vps">
+<label>Exit Node Tailscale IP (100.x — sudhu tailnet er porichoy)</label><input name="exit_node_ip" value="{{store.exit_node_ip}}" placeholder="100.64.0.10">
+<small>100.x IP sudhu Tailscale er vitore chole — amarip dekhbe router er public BD IP (exit node join er por auto-detect hoy). Asol packet o exit node diye jete VPS e <code>tailscale up --exit-node=immortalwrt-1</code> lagbe.</small>
+<small>Key diye add korle age format validate hobe, tarpor VPS e live join hobe — tarpor SIP registration + sob traffic (SIP 5060 + RTP + panel) exit node diye jabe. Key kokhono log e jabe na.</small>
+<button type="submit">💾 Save SIP</button>
+</form>
+<form method="post" action="/validate-proxy" style="margin-top:10px"><button type="submit">📶 Proxy Ping Validation</button></form>
+<form method="post" action="/validate-tailscale" style="margin-top:10px"><button type="submit">🔑 Tailscale Key Validation (format)</button></form>
+<form method="post" action="/check-sip" style="margin-top:10px"><button type="submit">📡 Check SIP (exit-node BD IP diye)</button></form>
+</div>
+<div class="card"><h3>📞 Call 2 numbers — duijon ke aksathe kotha bolao</h3>
+<form method="post" action="/call-two">
+<label>Number A</label><input name="number_a" value="01889315895">
+<label>Number B</label><input name="number_b" value="01700000002">
+<button type="submit">Call both + bridge</button></form>
+<small>A ke call, A dhorle B ke call, B dhorle duijon bridge. VPS/PC te (BD IP + UDP) asol call jabe; Heroku te REGISTER hobe na — tokhon <code>pc-check/call-two-pc.sh</code> chalao.</small></div>
+<div class="card"><h3>🧪 Flow test (SIP lagbe na)</h3>
+<form method="post" action="/test">
+<label>Caller (tumi)</label><input name="caller" value="01712345678">
+<label>DTMF (number + #)</label><input name="dtmf" value="01898765432#">
+<button type="submit">Run test</button></form></div>
+{% if log %}<div class="card"><h3>📋 Callback log</h3><pre>{{log}}</pre></div>{% endif %}
+<p><small>Panel password: ADMIN_PASSWORD env. Default ChangeMe123! — change it first!</small></p>
+</body></html>

@@ -1,0 +1,1 @@
+{"allowed_numbers":["01712345678"],"callback_delay":2,"exit_node_ip":"100.64.0.10","local_ip":"0.0.0.0","local_port":5060,"rtp_base":10000,"sip_did":"09649000003","sip_host":"amarip.net","sip_pass":"YOUR_SIP_PASSWORD","sip_port":5060,"sip_user":"09649000003","sounds_dir":"sounds"}

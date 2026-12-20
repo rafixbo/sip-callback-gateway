@@ -1,0 +1,13 @@
+config/trunks.json
+config/users.json
+config/admin.json
+config/bindings.json
+config/cdr.json
+config/sip.json
+.env
+node_modules/
+.next/
+backups/
+panel/engine/bin/
+*.tgz
+__pycache__/
