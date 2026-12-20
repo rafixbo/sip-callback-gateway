@@ -49,8 +49,8 @@ var (
 
 func testServer(t *testing.T) (*Server, *captureTransport) {
 	dir := t.TempDir()
-	users := fmt.Sprintf(`{"realm":"sip-gateway","users":{"user1":{"ha1":"%s","enabled":true}}}`,
-		md5hex("user1:sip-gateway:secret123"))
+	users := fmt.Sprintf(`{"realm":"sip-gateway","users":{"alice1":{"ha1":"%s","enabled":true}}}`,
+		md5hex("alice1:sip-gateway:secret123"))
 	usersFile := filepath.Join(dir, "users.json")
 	os.WriteFile(usersFile, []byte(users), 0600)
 	cfg := Config{
@@ -62,7 +62,7 @@ func testServer(t *testing.T) (*Server, *captureTransport) {
 	srv.running = true
 	ct := &captureTransport{}
 	srv.transport = ct
-	srv.egressIP = "198.51.100.20"
+	srv.egressIP = "203.0.113.22"
 	srv.egressAt = time.Now()
 	srv.SetTrunks(nil)
 	return srv, ct
@@ -72,18 +72,18 @@ func gwInvite(srv *Server, ct *captureTransport, callID, dest string) (prov, usr
 	sdp := SdpOffer("10.0.0.5", 40000)
 	inv := ParseSip([]byte(fmt.Sprintf(
 		"INVITE sip:%s@sip-gateway SIP/2.0\r\nVia: SIP/2.0/UDP 10.0.0.5:5060;branch=z9hG4bK%s\r\n"+
-			"From: <sip:user1@sip-gateway>;tag=t%s\r\nTo: <sip:%s@sip-gateway>\r\n"+
-			"Call-ID: %s@phone\r\nCSeq: 1 INVITE\r\nContact: <sip:user1@10.0.0.5:5060>\r\n"+
+			"From: <sip:alice1@sip-gateway>;tag=t%s\r\nTo: <sip:%s@sip-gateway>\r\n"+
+			"Call-ID: %s@phone\r\nCSeq: 1 INVITE\r\nContact: <sip:alice1@10.0.0.5:5060>\r\n"+
 			"Content-Type: application/sdp\r\nContent-Length: %d\r\n\r\n%s",
 		dest, callID, callID, dest, callID, len(sdp), sdp)))
 	srv.handleInvite(inv, userAddr)
 	chal := ParseSip(ct.sent[len(ct.sent)-1].data)
 	nonce := ParseAuth(chal.Get("www-authenticate"))["nonce"]
-	auth := DigestResponse("user1", "secret123", "sip-gateway", nonce, "INVITE", "sip:"+dest+"@sip-gateway")
+	auth := DigestResponse("alice1", "secret123", "sip-gateway", nonce, "INVITE", "sip:"+dest+"@sip-gateway")
 	inv2 := ParseSip([]byte(fmt.Sprintf(
 		"INVITE sip:%s@sip-gateway SIP/2.0\r\nVia: SIP/2.0/UDP 10.0.0.5:5060;branch=z9hG4bK%sb\r\n"+
-			"From: <sip:user1@sip-gateway>;tag=t%s\r\nTo: <sip:%s@sip-gateway>\r\n"+
-			"Call-ID: %s@phone\r\nCSeq: 2 INVITE\r\nContact: <sip:user1@10.0.0.5:5060>\r\n"+
+			"From: <sip:alice1@sip-gateway>;tag=t%s\r\nTo: <sip:%s@sip-gateway>\r\n"+
+			"Call-ID: %s@phone\r\nCSeq: 2 INVITE\r\nContact: <sip:alice1@10.0.0.5:5060>\r\n"+
 			"Authorization: %s\r\nContent-Type: application/sdp\r\nContent-Length: %d\r\n\r\n%s",
 		dest, callID, callID, dest, callID, auth, len(sdp), sdp)))
 	ct.clear()
@@ -94,37 +94,37 @@ func gwInvite(srv *Server, ct *captureTransport, callID, dest string) (prov, usr
 func TestRegistrar(t *testing.T) {
 	srv, ct := testServer(t)
 	reg := ParseSip([]byte("REGISTER sip:sip-gateway SIP/2.0\r\nVia: SIP/2.0/UDP 10.0.0.5:5060;branch=z9hG4bKr1\r\n" +
-		"From: <sip:user1@sip-gateway>;tag=u1\r\nTo: <sip:user1@sip-gateway>\r\n" +
-		"Call-ID: reg1@phone\r\nCSeq: 1 REGISTER\r\nContact: <sip:user1@10.0.0.5:5060>\r\nExpires: 3600\r\nContent-Length: 0\r\n\r\n"))
+		"From: <sip:alice1@sip-gateway>;tag=u1\r\nTo: <sip:alice1@sip-gateway>\r\n" +
+		"Call-ID: reg1@phone\r\nCSeq: 1 REGISTER\r\nContact: <sip:alice1@10.0.0.5:5060>\r\nExpires: 3600\r\nContent-Length: 0\r\n\r\n"))
 	srv.handleRegister(reg, userAddr)
 	if !strings.Contains(string(ct.sent[len(ct.sent)-1].data), "401 Unauthorized") {
 		t.Fatal("expected 401 challenge")
 	}
 	nonce := ParseAuth(ParseSip(ct.sent[len(ct.sent)-1].data).Get("www-authenticate"))["nonce"]
-	auth := DigestResponse("user1", "secret123", "sip-gateway", nonce, "REGISTER", "sip:sip-gateway")
+	auth := DigestResponse("alice1", "secret123", "sip-gateway", nonce, "REGISTER", "sip:sip-gateway")
 	reg2 := ParseSip([]byte("REGISTER sip:sip-gateway SIP/2.0\r\nVia: SIP/2.0/UDP 10.0.0.5:5060;branch=z9hG4bKr2\r\n" +
-		"From: <sip:user1@sip-gateway>;tag=u1\r\nTo: <sip:user1@sip-gateway>\r\n" +
-		"Call-ID: reg1@phone\r\nCSeq: 2 REGISTER\r\nContact: <sip:user1@10.0.0.5:5060>\r\n" +
+		"From: <sip:alice1@sip-gateway>;tag=u1\r\nTo: <sip:alice1@sip-gateway>\r\n" +
+		"Call-ID: reg1@phone\r\nCSeq: 2 REGISTER\r\nContact: <sip:alice1@10.0.0.5:5060>\r\n" +
 		"Authorization: " + auth + "\r\nExpires: 3600\r\nContent-Length: 0\r\n\r\n"))
 	srv.handleRegister(reg2, userAddr)
 	if !strings.Contains(string(ct.sent[len(ct.sent)-1].data), "200 OK") {
 		t.Fatal("expected 200 after digest")
 	}
-	if srv.bindings["user1"] == nil {
+	if srv.bindings["alice1"] == nil {
 		t.Fatal("binding missing")
 	}
 }
 
 func TestGatewayRelayAndHangup(t *testing.T) {
 	srv, ct := testServer(t)
-	prov, usr := gwInvite(srv, ct, "gw1", "01700000001")
+	prov, usr := gwInvite(srv, ct, "gw1", "01300000000")
 	if len(usr) != 2 || !strings.Contains(string(usr[0]), "100 Trying") ||
 		!strings.Contains(string(usr[1]), "180 Ringing") {
 		t.Fatalf("user should get 100+180, got %d", len(usr))
 	}
 	if len(prov) != 1 || ParseSip(prov[0]).Method != "INVITE" ||
 		!strings.Contains(string(prov[0]), "From: <sip:09649000002@") ||
-		strings.Contains(strings.Split(string(prov[0]), "\r\n\r\n")[0], "user1") {
+		strings.Contains(strings.Split(string(prov[0]), "\r\n\r\n")[0], "alice1") {
 		t.Fatalf("trunk INVITE wrong: %s", prov)
 	}
 	if !strings.Contains(string(prov[0]), "User-Agent: Groundwire") {
@@ -138,7 +138,7 @@ func TestGatewayRelayAndHangup(t *testing.T) {
 	ct.clear()
 	chal := ParseSip([]byte(fmt.Sprintf(
 		"SIP/2.0 401 Unauthorized\r\nVia: SIP/2.0/UDP 127.0.0.1:15061;branch=x\r\n"+
-			"From: <sip:09649000002@127.0.0.1>;tag=%s\r\nTo: <sip:+8801700000001@127.0.0.1>;tag=prov1\r\n"+
+			"From: <sip:09649000002@127.0.0.1>;tag=%s\r\nTo: <sip:+8801300000000@127.0.0.1>;tag=prov1\r\n"+
 			"Call-ID: %s\r\nCSeq: 1 INVITE\r\nWWW-Authenticate: Digest realm=\"semux.io\", nonce=\"tnonce\"\r\nContent-Length: 0\r\n\r\n",
 		fromTag, trunkCallID)))
 	srv.handleResponse(chal, provAddr)
@@ -152,7 +152,7 @@ func TestGatewayRelayAndHangup(t *testing.T) {
 	provSdp := SdpOffer("127.0.0.1", 30000)
 	ok200 := ParseSip(append([]byte(fmt.Sprintf(
 		"SIP/2.0 200 OK\r\nVia: SIP/2.0/UDP 127.0.0.1:15061;branch=y\r\n"+
-			"From: <sip:09649000002@127.0.0.1>;tag=%s\r\nTo: <sip:+8801700000001@127.0.0.1>;tag=prov1\r\n"+
+			"From: <sip:09649000002@127.0.0.1>;tag=%s\r\nTo: <sip:+8801300000000@127.0.0.1>;tag=prov1\r\n"+
 			"Call-ID: %s\r\nCSeq: 2 INVITE\r\nContent-Type: application/sdp\r\nContent-Length: %d\r\n\r\n",
 		fromTag, trunkCallID, len(provSdp))), provSdp...))
 	srv.handleResponse(ok200, provAddr)
@@ -170,8 +170,8 @@ func TestGatewayRelayAndHangup(t *testing.T) {
 	// user BYE -> BYE trunk with dialog tags; BYE 401 -> resend BYE not INVITE
 	ct.clear()
 	bye := ParseSip([]byte(fmt.Sprintf(
-		"BYE sip:01700000001@sip-gateway SIP/2.0\r\nVia: SIP/2.0/UDP 10.0.0.5:5060;branch=z9hG4bKb1\r\n"+
-			"From: <sip:user1@sip-gateway>;tag=tgw1\r\nTo: <sip:01700000001@sip-gateway>;tag=%s\r\n"+
+		"BYE sip:01300000000@sip-gateway SIP/2.0\r\nVia: SIP/2.0/UDP 10.0.0.5:5060;branch=z9hG4bKb1\r\n"+
+			"From: <sip:alice1@sip-gateway>;tag=tgw1\r\nTo: <sip:01300000000@sip-gateway>;tag=%s\r\n"+
 			"Call-ID: gw1@phone\r\nCSeq: 3 BYE\r\nContent-Length: 0\r\n\r\n", userLeg.LocalTag)))
 	srv.handleBye(bye, userAddr)
 	prov = ct.to(provAddr)
@@ -185,7 +185,7 @@ func TestGatewayRelayAndHangup(t *testing.T) {
 	ct.clear()
 	bye401 := ParseSip([]byte(fmt.Sprintf(
 		"SIP/2.0 401 Unauthorized\r\nVia: SIP/2.0/UDP 127.0.0.1:15061;branch=z\r\n"+
-			"From: <sip:09649000002@127.0.0.1>;tag=%s\r\nTo: <sip:+8801700000001@127.0.0.1>;tag=prov1\r\n"+
+			"From: <sip:09649000002@127.0.0.1>;tag=%s\r\nTo: <sip:+8801300000000@127.0.0.1>;tag=prov1\r\n"+
 			"Call-ID: %s\r\nCSeq: %s BYE\r\nWWW-Authenticate: Digest realm=\"semux.io\", nonce=\"bnonce\"\r\nContent-Length: 0\r\n\r\n",
 		fromTag, trunkCallID, strings.Fields(byeMsg.Get("cseq"))[0])))
 	srv.handleResponse(bye401, provAddr)
@@ -204,15 +204,15 @@ func TestTrunkPool(t *testing.T) {
 		{ID: "t1", SipHost: "127.0.0.1", SipUser: "09641111111", SipPass: "p1", MaxCalls: 1},
 		{ID: "t2", SipHost: "127.0.0.1", SipUser: "09642222222", SipPass: "p2", MaxCalls: 1},
 	})
-	prov, _ := gwInvite(srv, ct, "pool1", "01700000001")
+	prov, _ := gwInvite(srv, ct, "pool1", "01300000000")
 	if len(prov) != 1 || !strings.Contains(string(prov[0]), "From: <sip:09641111111@") {
 		t.Fatal("call1 should use trunk1")
 	}
-	prov, _ = gwInvite(srv, ct, "pool2", "01700000001")
+	prov, _ = gwInvite(srv, ct, "pool2", "01300000000")
 	if len(prov) != 1 || !strings.Contains(string(prov[0]), "From: <sip:09642222222@") {
 		t.Fatal("call2 should use trunk2 (trunk1 full)")
 	}
-	prov, usr := gwInvite(srv, ct, "pool3", "01700000001")
+	prov, usr := gwInvite(srv, ct, "pool3", "01300000000")
 	if len(prov) != 0 || len(usr) == 0 || !strings.Contains(string(usr[len(usr)-1]), "503") {
 		t.Fatal("call3 should get 503, all busy")
 	}
@@ -225,13 +225,13 @@ func TestTrunkPool(t *testing.T) {
 	}
 	fail := ParseSip([]byte(fmt.Sprintf(
 		"SIP/2.0 402 Payment Required\r\nVia: SIP/2.0/UDP 127.0.0.1:15061;branch=f\r\n"+
-			"From: <sip:09641111111@127.0.0.1>;tag=x\r\nTo: <sip:+8801700000001@127.0.0.1>;tag=y\r\n"+
+			"From: <sip:09641111111@127.0.0.1>;tag=x\r\nTo: <sip:+8801300000000@127.0.0.1>;tag=y\r\n"+
 			"Call-ID: %s\r\nCSeq: 1 INVITE\r\nContent-Length: 0\r\n\r\n", pool1CID)))
 	srv.handleResponse(fail, provAddr)
 	if srv.trunks[0].Active != 0 {
 		t.Fatal("402 should free trunk1 slot")
 	}
-	prov, _ = gwInvite(srv, ct, "pool4", "01700000001")
+	prov, _ = gwInvite(srv, ct, "pool4", "01300000000")
 	if len(prov) != 1 || !strings.Contains(string(prov[0]), "From: <sip:09641111111@") {
 		t.Fatal("call4 should use trunk1 again")
 	}
@@ -274,13 +274,13 @@ func TestTunnelAdvertisePorts(t *testing.T) {
 // Free-rate numbers (provider 0 taka) must deduct zero user minutes,
 // including short codes after NormalizeNumber turns them into +16...
 func TestFreeDest(t *testing.T) {
-	free := []string{"09649000006", "+8809649000006", "09649123456", "+8809649123456", "16247", "+16247", "100", "123", "131"}
+	free := []string{"09639121121", "+8809639121121", "09649123456", "+8809649123456", "16247", "+16247", "100", "123", "131"}
 	for _, n := range free {
 		if !freeDest(NormalizeNumber(n)) {
 			t.Fatalf("freeDest(%s -> %s) = false, want true", n, NormalizeNumber(n))
 		}
 	}
-	paid := []string{"01700000001", "+8801700000001", "8801700000001"}
+	paid := []string{"01300000000", "+8801300000000", "8801300000000"}
 	for _, n := range paid {
 		if freeDest(NormalizeNumber(n)) {
 			t.Fatalf("freeDest(%s -> %s) = true, want false", n, NormalizeNumber(n))
@@ -303,7 +303,7 @@ func TestDedicatedTrunkAssignment(t *testing.T) {
 	srv.mu.Lock()
 	srv.users["vip"] = assigned
 	srv.users["vip2"] = assigned
-	srv.users["user1"] = GwUser{Enabled: true}
+	srv.users["alice1"] = GwUser{Enabled: true}
 	srv.mu.Unlock()
 
 	if got := srv.PickTrunkForUser("vip", assigned); got == nil || got.User != "09611111111" {
@@ -312,7 +312,7 @@ func TestDedicatedTrunkAssignment(t *testing.T) {
 	if got := srv.PickTrunkForUser("vip2", assigned); got == nil || got.User != "09611111111" {
 		t.Fatalf("second group member should get dedicated trunk, got %v", got)
 	}
-	if got := srv.PickTrunkForUser("user1", GwUser{Enabled: true}); got == nil || got.User != "09622222222" {
+	if got := srv.PickTrunkForUser("alice1", GwUser{Enabled: true}); got == nil || got.User != "09622222222" {
 		t.Fatalf("shared user must not use dedicated trunk, got %v", got)
 	}
 	if got := srv.PickTrunk(); got == nil || got.User != "09622222222" {
@@ -356,15 +356,15 @@ func TestDestPrefixRules(t *testing.T) {
 		dest string
 		want bool // blocked
 	}{
-		{GwUser{}, "+8801700000001", false},
-		{GwUser{BlockedPrefixes: "013"}, "+8801700000001", true},
-		{GwUser{BlockedPrefixes: "+88013, 017"}, "+8801700000001", true},
-		{GwUser{BlockedPrefixes: "017"}, "+8801700000001", false},
+		{GwUser{}, "+8801300000000", false},
+		{GwUser{BlockedPrefixes: "013"}, "+8801300000000", true},
+		{GwUser{BlockedPrefixes: "+88013, 017"}, "+8801300000000", true},
+		{GwUser{BlockedPrefixes: "017"}, "+8801300000000", false},
 		// Blocked wins even for free numbers.
-		{GwUser{BlockedPrefixes: "096"}, "+8809649000006", true},
-		{GwUser{AllowedPrefixes: "013,017"}, "+8801700000001", false},
-		{GwUser{AllowedPrefixes: "017"}, "+8801700000001", true},
-		{GwUser{AllowedPrefixes: "+88096"}, "+8809649000006", false},
+		{GwUser{BlockedPrefixes: "096"}, "+8809639121121", true},
+		{GwUser{AllowedPrefixes: "013,017"}, "+8801300000000", false},
+		{GwUser{AllowedPrefixes: "017"}, "+8801300000000", true},
+		{GwUser{AllowedPrefixes: "+88096"}, "+8809639121121", false},
 		{GwUser{AllowedPrefixes: "16"}, "+16247", false},
 		{GwUser{BlockedPrefixes: "16"}, "+16247", true},
 	}
@@ -379,11 +379,11 @@ func TestTrunkMembersGroup(t *testing.T) {
 	users := map[string]GwUser{
 		"bob": {Enabled: true, AssignedTrunk: "09649000002"},
 		"999":   {Enabled: true, AssignedTrunk: "09649000002"},
-		"user1": {Enabled: true, AssignedTrunk: " 09649000002 "},
+		"alice1": {Enabled: true, AssignedTrunk: " 09649000002 "},
 		"pool":  {Enabled: true},
 	}
 	got := trunkMembers(users, "09649000002")
-	want := []string{"999", "bob", "user1"}
+	want := []string{"999", "alice1", "bob"}
 	if len(got) != len(want) {
 		t.Fatalf("members = %v, want %v", got, want)
 	}

@@ -19,7 +19,7 @@ $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $FrpVersion = "0.72.1"
-$ReleaseBase = "https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.2"
+$ReleaseBase = "https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.3"
 
 $NativeArch = $env:PROCESSOR_ARCHITEW6432
 if (-not $NativeArch) { $NativeArch = $env:PROCESSOR_ARCHITECTURE }
@@ -122,11 +122,26 @@ try {
     Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Settings $Settings -Force | Out-Null
     Write-Host "Autostart: Scheduled Task '$TaskName' at logon"
 } catch {
-    Write-Warning "Scheduled Task registration failed; server still starts now. $_"
+    Write-Warning "Scheduled Task registration failed ($($_.Exception.Message)); using Startup folder fallback."
+    try {
+        $Startup = [Environment]::GetFolderPath("Startup")
+        "@echo off`r`npowershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Launcher`"`r`n" | Set-Content -Path (Join-Path $Startup "SipServer.cmd") -Encoding ASCII
+        Write-Host "Autostart: Startup folder (SipServer.cmd)"
+    } catch { Write-Warning "Startup fallback failed: $($_.Exception.Message)" }
 }
 
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Launcher
-Start-Sleep -Seconds 2
+try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Launcher } catch { Write-Warning $_.Exception.Message }
+$PanelOk = $false
+foreach ($i in 1..15) {
+    Start-Sleep -Seconds 1
+    try { $r = Invoke-WebRequest -Uri "http://localhost:8080/" -UseBasicParsing -TimeoutSec 2; if ($r.StatusCode -eq 200) { $PanelOk = $true; break } } catch { }
+}
+if (-not $PanelOk) {
+    Write-Warning "Panel did not respond on http://localhost:8080/ - install is NOT complete."
+    Write-Host "If Windows Defender blocked frps.exe/sip-engine.exe: Windows Security -> Protection history -> Allow, then re-run this installer."
+    Write-Host "Logs: $InstallDir\frps.err.log and $InstallDir\engine.err.log"
+    exit 1
+}
 
 Write-Host ""
 Write-Host "== Done =="

@@ -36,14 +36,14 @@ func TestBalanceProxyAllowlist(t *testing.T) {
 
 func TestBalanceProxyEgressIP(t *testing.T) {
 	egress := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("198.51.100.21"))
+		w.Write([]byte("203.0.113.20"))
 	}))
 	defer egress.Close()
 	h := balanceProxyHandlerWithEgress("https://provider.example.com", egress.URL)
 	req := httptest.NewRequest("GET", "/egress-ip", nil)
 	rec := httptest.NewRecorder()
 	h(rec, req)
-	if rec.Code != 200 || rec.Body.String() != "198.51.100.21" {
+	if rec.Code != 200 || rec.Body.String() != "203.0.113.20" {
 		t.Fatalf("egress-ip: %d %s", rec.Code, rec.Body.String())
 	}
 	req = httptest.NewRequest("POST", "/egress-ip", nil)
@@ -76,5 +76,15 @@ func TestBalanceProxyStreamsLargeBody(t *testing.T) {
 	h(rec, req)
 	if rec.Code != 200 || rec.Body.Len() < 1<<20 {
 		t.Fatalf("code=%d len=%d", rec.Code, rec.Body.Len())
+	}
+}
+
+func TestProviderConfigEndpoint(t *testing.T) {
+	h := balanceProxyHandler("https://old.example")
+	req := httptest.NewRequest("POST", "/provider-config", strings.NewReader(`{"provider_host":"sip.provider.test","provider_api_base":"https://portal.provider.test"}`))
+	rec := httptest.NewRecorder()
+	h(rec, req)
+	if rec.Code != 200 || providerHost() != "sip.provider.test" || providerAPIBase() != "https://portal.provider.test" {
+		t.Fatalf("provider config: %d host=%s base=%s", rec.Code, providerHost(), providerAPIBase())
 	}
 }

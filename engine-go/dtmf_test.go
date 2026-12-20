@@ -93,11 +93,11 @@ func TestSdpTelephoneEventPt(t *testing.T) {
 func TestRouteRTPTelephoneEventNotDroppedAsRTCP(t *testing.T) {
 	s := NewServer(Config{SharedRTP: true})
 	var got []string
-	user := &RTPSession{remote: &net.UDPAddr{IP: net.ParseIP("198.51.100.21"), Port: 10100},
+	user := &RTPSession{remote: &net.UDPAddr{IP: net.ParseIP("203.0.113.20"), Port: 10100},
 		shared: true, srv: s, Kind: "balance-user", EventPt: 101,
 		OnDigit: func(d string) { got = append(got, d) }}
 	s.rtpSessions = []*RTPSession{user}
-	src := &net.UDPAddr{IP: net.ParseIP("198.51.100.21"), Port: 10100}
+	src := &net.UDPAddr{IP: net.ParseIP("203.0.113.20"), Port: 10100}
 	event := func(marker bool, ts byte, end bool) []byte {
 		pkt := make([]byte, 16)
 		pkt[0] = 0x80

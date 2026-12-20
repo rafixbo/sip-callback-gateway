@@ -13,8 +13,11 @@ import (
 // SIP engine (Go, tiny binary for low-space routers).
 // Config from env: PANEL_URL + ENGINE_TOKEN (panel sync via wget),
 // or SIP_HOST/SIP_USER/SIP_PASS + config/trunks.json + config/users.json.
+func mustExe() string { exe, _ := os.Executable(); return exe }
+
 func main() {
 	log.SetFlags(log.LstdFlags)
+	installLogCapture(filepath.Join(filepath.Dir(mustExe()), "engine.log"))
 	exe, _ := os.Executable()
 	base := filepath.Dir(exe)
 	if wd, err := os.Getwd(); err == nil {

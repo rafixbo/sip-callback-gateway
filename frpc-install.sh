@@ -22,7 +22,7 @@ set -eu
 
 FRP_VERSION="0.72.1"
 FRP_BASE="https://github.com/fatedier/frp/releases/download/v${FRP_VERSION}"
-FORWARDER_BASE="https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.1"
+FORWARDER_BASE="https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.3"
 
 usage() {
     echo "Usage: sh frpc-install.sh SERVER_IP FRP_TOKEN [PROVIDER_HOST]" >&2
@@ -90,14 +90,20 @@ mkdir -p "$INSTALL_DIR"
 echo "Install directory: $INSTALL_DIR"
 
 # --- Download helpers ---------------------------------------------------------
-if command -v curl >/dev/null 2>&1; then
-    download() { curl -fsSL --retry 3 -o "$2" "$1"; }
-elif command -v wget >/dev/null 2>&1; then
-    download() { wget -q -O "$2" "$1"; }
-else
-    echo "error: curl or wget is required" >&2
-    exit 1
-fi
+download() {
+    # OpenWrt wget can fail (exit 4) on IPv6/DNS; force IPv4 and fall back.
+    if command -v curl >/dev/null 2>&1; then
+        curl -4 -fsSL --retry 3 -o "$2" "$1" && [ -s "$2" ] && return 0
+        curl -fsSL --retry 3 -o "$2" "$1" && [ -s "$2" ] && return 0
+    fi
+    if command -v wget >/dev/null 2>&1; then
+        wget -4 -q -O "$2" "$1" && [ -s "$2" ] && return 0
+        wget -q -O "$2" "$1" && [ -s "$2" ] && return 0
+    fi
+    echo "error: download failed: $1 (check router internet/DNS, then re-run)" >&2
+    return 1
+}
+command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || { echo "error: curl or wget is required" >&2; exit 1; }
 command -v tar >/dev/null 2>&1 || { echo "error: tar is required" >&2; exit 1; }
 
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/sip-relay.XXXXXX" 2>/dev/null || echo "${TMPDIR:-/tmp}/sip-relay.$$")
@@ -106,7 +112,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
 
 FRP_ASSET="frp_${FRP_VERSION}_${OS}_${FRP_ARCH}.tar.gz"
 echo "Downloading $FRP_ASSET ..."
-download "$FRP_BASE/$FRP_ASSET" "$TMP_DIR/$FRP_ASSET"
+download "$FRP_BASE/$FRP_ASSET" "$TMP_DIR/$FRP_ASSET" || exit 1
 mkdir -p "$TMP_DIR/frp"
 tar -xzf "$TMP_DIR/$FRP_ASSET" -C "$TMP_DIR/frp"
 FRPC_SRC=$(find "$TMP_DIR/frp" -type f -name frpc | head -n 1)
@@ -114,7 +120,7 @@ FRPC_SRC=$(find "$TMP_DIR/frp" -type f -name frpc | head -n 1)
 
 FORWARDER_ASSET="sip-forwarder-${OS}-${ARCH}"
 echo "Downloading $FORWARDER_ASSET ..."
-download "$FORWARDER_BASE/$FORWARDER_ASSET" "$TMP_DIR/$FORWARDER_ASSET"
+download "$FORWARDER_BASE/$FORWARDER_ASSET" "$TMP_DIR/$FORWARDER_ASSET" || exit 1
 [ -s "$TMP_DIR/$FORWARDER_ASSET" ] || { echo "error: downloaded forwarder is empty" >&2; exit 1; }
 
 # --- Stop any previous copy before replacing binaries -------------------------

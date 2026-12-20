@@ -71,7 +71,7 @@ small{color:var(--muted)}
     <div class="field"><input v-model="thost" placeholder="SIP host"></div>
     <div class="field"><input v-model="tuser" placeholder="SIP number / user"></div>
     <div class="field"><input type="password" v-model="tpass" placeholder="SIP password"></div>
-    <div class="field"><input type="number" v-model.number="tmax" placeholder="Max concurrent calls" min="1" max="100"></div>
+    <div class="field"><input type="number" v-model.number="tmax" placeholder="Max call ekshathe" min="1" max="100"></div>
     <div class="err">{{terr}}</div>
     <button class="btn" @click="addTrunk">SIP Add Koro</button>
   </div>
@@ -95,7 +95,7 @@ small{color:var(--muted)}
     <div class="field"><input v-model="uname" placeholder="Username"></div>
     <div class="field"><input type="password" v-model="upass" placeholder="Password (min 6 characters)"></div>
     <div class="field"><input type="number" v-model.number="umaxmin" placeholder="Minute limit (0 = unlimited)" min="0"></div>
-    <div class="field"><input type="number" v-model.number="umaxconc" placeholder="Max concurrent calls (0 = unlimited)" min="0"></div>
+    <div class="field"><input type="number" v-model.number="umaxconc" placeholder="Max ekshathe call (0 = unlimited)" min="0"></div>
     <div class="err">{{uerr}}</div>
     <button class="btn" @click="addUser">User Banao</button>
   </div>
@@ -148,7 +148,7 @@ methods:{
  async editLimit(u){
    const min=prompt(u.username+' minute limit (0=unlimited)',u.max_minutes||0);
    if(min===null)return;
-   const conc=prompt(u.username+' max concurrent calls (0=unlimited)',u.max_concurrent||0);
+   const conc=prompt(u.username+' max ekshathe call (0=unlimited)',u.max_concurrent||0);
    if(conc===null)return;
    await this.api('/api/users/'+u.username+'/limit',{method:'POST',body:JSON.stringify({max_minutes:parseInt(min)||0,max_concurrent:parseInt(conc)||0})});
    this.refresh();

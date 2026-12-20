@@ -49,14 +49,14 @@ func TestGatewayUserByePlainHeaders(t *testing.T) {
 }
 
 // A gateway-user/IVR BYE must never be copied to the trunk proxy:
-// SIP provider Asterisk answers 400 Malformed topmost Via, which cleared
+// provider Asterisk answers 400 Malformed topmost Via, which cleared
 // the pending entry and stopped retransmission to the phone.
 func TestSendByeGatewayUserSingleDestination(t *testing.T) {
 	s := &Server{pending: map[string]*Pend{}, legs: map[string]*Leg{},
 		cfg: Config{LocalPort: 5060, TrunkProxy: "127.0.0.1:22651"}}
 	ct := &captureTransport{}
 	s.transport = ct
-	userAddr := &net.UDPAddr{IP: net.ParseIP("198.51.100.21"), Port: 14850}
+	userAddr := &net.UDPAddr{IP: net.ParseIP("203.0.113.20"), Port: 14850}
 	leg := &Leg{CallID: "ivr1", Kind: "gateway-user", Dest: "000", Addr: userAddr,
 		RemoteURI: "sip:test@192.168.1.151:14850", LocalTag: "lt", RemoteTag: "rt",
 		LocalUser: "09649000001", RemoteUser: "test", CSeq: 2,

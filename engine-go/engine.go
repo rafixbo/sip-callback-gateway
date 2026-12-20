@@ -43,7 +43,7 @@ type Config struct {
 	PanelPort       int
 	SharedRTP       bool   // RTP demuxed on the SIP socket (server 3-port limit)
 	PanelUnix       string // panel unix socket path
-	TrunkMediaProxy string // host:port for trunk RTP relay (SIP provider media needs a local IP)
+	TrunkMediaProxy string // host:port for trunk RTP relay (provider media needs a BD IP)
 	Allowed         map[string]bool
 }
 
@@ -63,10 +63,14 @@ type Trunk struct {
 	// TRUNK_PROXY (the router BD relay) and two consecutive REGISTER
 	// attempts get no response. While it is set, no REGISTER is sent;
 	// health is probed with OPTIONS at most once a minute.
-	RelayOffline bool
+	RelayOffline  bool
 	RelayLastSeen time.Time
-	ApiUser      string // SIP provider portal API username (balance IVR)
-	ApiPass      string // SIP provider portal API password; never logged/returned
+	ApiUser       string // provider portal API username (balance IVR)
+	ApiPass       string // provider portal API password; never logged/returned
+	ApiBase       string // provider portal API base, e.g. https://provider.example (GUI)
+	LastRegError  string
+	LastRegAt     time.Time
+	LastRegCode   int
 
 	regMisses           int
 	regAuthName         string
@@ -128,7 +132,7 @@ type Leg struct {
 	Inbound         bool                       // inbound dedicated-trunk call (user leg): no minute deduction
 	Ivr             bool                       // local IVR leg: watchdog silence cut exempt
 	Branch          string                     // INVITE branch (inbound user leg, for CANCEL/ACK)
-	Acked           bool                       // inbound trunk leg: SIP provider ACKed our 200 OK
+	Acked           bool                       // inbound trunk leg: provider ACKed our 200 OK
 	AnswerSDP       []byte                     // inbound trunk leg: SDP sent in 200 OK (retransmit)
 	InboundGroup    *inboundGroup              // ring group this leg belongs to, if any
 	inboundDone     bool                       // ring-group leg finalized (group.mu)
@@ -213,6 +217,7 @@ type Server struct {
 	rtpSessions     []*RTPSession
 	cdr             []map[string]interface{}
 	balanceCodeVal  string
+	providerHostVal string
 	lastBindingPing time.Time
 }
 
@@ -321,7 +326,7 @@ func resolveAddr(host string, port int) *net.UDPAddr {
 }
 
 // trunkAddr: trunk signaling destination. With TRUNK_PROXY set, traffic
-// goes through the router relay so SIP provider sees a local IP; URI/From keep
+// goes through the router relay so provider sees a BD IP; URI/From keep
 // the real trunk host.
 func (s *Server) trunkAddr(host string, port int) *net.UDPAddr {
 	if s.cfg.TrunkProxy != "" {
@@ -601,6 +606,7 @@ type trunkConfig struct {
 	Enabled  *bool  `json:"enabled"`
 	ApiUser  string `json:"api_user,omitempty"`
 	ApiPass  string `json:"api_pass,omitempty"`
+	ApiBase  string `json:"api_base,omitempty"`
 }
 
 func (s *Server) SetTrunks(configs []trunkConfig) {
@@ -621,7 +627,7 @@ func (s *Server) SetTrunks(configs []trunkConfig) {
 			t = &Trunk{RegCallID: NewCallID()}
 		}
 		t.ID, t.Host, t.User, t.Pass = id, c.SipHost, c.SipUser, c.SipPass
-		t.ApiUser, t.ApiPass = c.ApiUser, c.ApiPass
+		t.ApiUser, t.ApiPass, t.ApiBase = c.ApiUser, c.ApiPass, c.ApiBase
 		t.Port = c.SipPort
 		if t.Port == 0 {
 			t.Port = s.cfg.SipPort
@@ -964,7 +970,7 @@ func (s *Server) expireStaleInvites(now time.Time) {
 // ---------- REGISTER ----------
 
 // Register sends one REGISTER attempt. When the router relay is marked
-// offline it sends nothing at all: the operator's order is that a powered-off
+// offline it sends nothing at all: Rafi's order is that a powered-off
 // router must not be hammered with registration attempts. Recovery is
 // detected by the once-a-minute OPTIONS probe instead.
 func (s *Server) Register(trunk *Trunk, authHeader string) bool {
@@ -1006,10 +1012,12 @@ func (s *Server) Register(trunk *Trunk, authHeader string) bool {
 	}
 	s.pending[trunk.RegCallID] = &Pend{Type: "register", CSeq: cseq, Trunk: trunk, CreatedAt: now}
 	trunk.regPendingSince = now
+	trunk.LastRegAt = now
+	trunk.LastRegError = ""
 	trunk.nextRegisterAt = now.Add(registerRefreshInterval)
 	s.mu.Unlock()
 	s.transport.Send(req, s.trunkAddr(trunk.Host, trunk.Port))
-	log.Printf("REGISTER sent to %s (%s)", uri, trunk.User)
+	log.Printf("REGISTER attempt: %s@%s via %s", trunk.User, trunk.Host, uri)
 	return true
 }
 
@@ -1069,6 +1077,11 @@ func (s *Server) handleRegisterResponse(msg *SipMessage, trunk *Trunk) {
 		delete(s.pending, msg.Get("call-id"))
 	}
 	s.mu.Unlock()
+	s.mu.Lock()
+	trunk.LastRegCode = msg.StatusCode
+	trunk.LastRegAt = time.Now()
+	s.mu.Unlock()
+	log.Printf("REGISTER response for %s@%s: %d %s", trunk.User, trunk.Host, msg.StatusCode, msg.Reason)
 	switch msg.StatusCode {
 	case 401, 407:
 		auth := ParseAuth(msg.Get("www-authenticate"))
@@ -1077,8 +1090,11 @@ func (s *Server) handleRegisterResponse(msg *SipMessage, trunk *Trunk) {
 		}
 		if auth["nonce"] == "" {
 			s.mu.Lock()
+			trunk.Registered = false
+			trunk.LastRegError = "provider sent auth challenge without nonce"
 			trunk.nextRegisterAt = time.Now().Add(registerRefreshInterval)
 			s.mu.Unlock()
+			log.Printf("REGISTER failed for %s@%s: auth challenge without nonce", trunk.User, trunk.Host)
 			return
 		}
 		uri := fmt.Sprintf("sip:%s:%d", trunk.Host, trunk.Port)
@@ -1088,6 +1104,7 @@ func (s *Server) handleRegisterResponse(msg *SipMessage, trunk *Trunk) {
 	case 200:
 		s.mu.Lock()
 		trunk.Registered = true
+		trunk.LastRegError = ""
 		trunk.nextRegisterAt = time.Now().Add(registerRefreshInterval)
 		s.registered = false
 		for _, t := range s.trunks {
@@ -1100,8 +1117,10 @@ func (s *Server) handleRegisterResponse(msg *SipMessage, trunk *Trunk) {
 	default:
 		s.mu.Lock()
 		trunk.Registered = false
+		trunk.LastRegError = fmt.Sprintf("provider replied %d %s", msg.StatusCode, msg.Reason)
 		trunk.nextRegisterAt = time.Now().Add(registerRefreshInterval)
 		s.mu.Unlock()
+		log.Printf("REGISTER failed for %s@%s: %d %s (retry in %s)", trunk.User, trunk.Host, msg.StatusCode, msg.Reason, registerRefreshInterval)
 	}
 }
 
@@ -1170,10 +1189,18 @@ func (s *Server) registerTick(now time.Time) {
 			continue
 		}
 		if s.cfg.TrunkProxy == "" {
-			// Direct trunk: keep the original refresh behaviour, no
-			// offline marking and no probing.
 			s.mu.Lock()
-			due := !t.nextRegisterAt.After(now)
+			if !t.regPendingSince.IsZero() && now.Sub(t.regPendingSince) >= registerResponseTimeout {
+				t.regPendingSince = time.Time{}
+				t.Registered = false
+				t.LastRegError = "no response from provider; check provider host, port and network"
+				t.LastRegAt = now
+				t.nextRegisterAt = now.Add(registerRefreshInterval)
+				s.mu.Unlock()
+				log.Printf("REGISTER failed for %s@%s: no response (retry in %s)", t.User, t.Host, registerRefreshInterval)
+				continue
+			}
+			due := !t.nextRegisterAt.After(now) && t.regPendingSince.IsZero()
 			s.mu.Unlock()
 			if due {
 				s.Register(t, "")
@@ -1204,8 +1231,12 @@ func (s *Server) registerTick(now time.Time) {
 			if misses >= 2 {
 				t.RelayOffline = true
 				t.Registered = false
+				t.LastRegError = "no response from provider via relay (2 attempts); check provider host and relay"
+				t.LastRegAt = now
 				t.nextProbeAt = now.Add(relayProbeInterval)
 			} else {
+				t.LastRegError = "no response from provider via relay (attempt 1/2)"
+				t.LastRegAt = now
 				t.nextRegisterAt = now // one immediate retry, then stop
 			}
 			s.mu.Unlock()
@@ -1334,13 +1365,13 @@ func (s *Server) sendByeAuth(leg *Leg, authHeader, name string) {
 	if addr == nil && leg.Trunk != nil {
 		addr = s.trunkAddr(leg.Trunk.Host, leg.Trunk.Port)
 	}
-	// Dual destination for trunk legs (reference-proven on SIP provider):
+	// Dual destination for trunk legs (reference-proven on provider):
 	// dialog address AND trunk server address via the relay proxy.
-	// Direct-to-Contact from server would expose the server IP and
+	// Direct-to-Contact from server would expose the Poland IP and
 	// fail the BD-IP gate, so the second copy goes through the proxy.
 	dests := []*net.UDPAddr{addr}
 	// Only trunk-side legs get the second copy. A gateway-user/IVR
-	// BYE copied to SIP provider earns an Asterisk "400 Malformed topmost
+	// BYE copied to provider earns an Asterisk "400 Malformed topmost
 	// Via header" which cleared the pending entry and stopped BYE
 	// retransmission to the phone, so auto-cut never landed.
 	if leg.Trunk != nil && leg.Kind != "gateway-user" {
@@ -1615,8 +1646,8 @@ func (s *Server) sendAck(msg *SipMessage, pend *Pend, addr *net.UDPAddr) {
 	s.transport.Send(req, addr)
 }
 
-// attachMediaProxy routes trunk RTP through the router relay so SIP provider
-// media sees a local IP, and tells the forwarder the media target.
+// attachMediaProxy routes trunk RTP through the router relay so provider
+// media sees a BD IP, and tells the forwarder the media target.
 func (s *Server) attachMediaProxy(rtp *RTPSession, remoteIP string, remotePort int) {
 	if s.cfg.TrunkMediaProxy == "" || s.conn == nil {
 		return
@@ -1859,7 +1890,7 @@ func (s *Server) handleResponse(msg *SipMessage, addr *net.UDPAddr) {
 	}
 }
 
-// freeDest: SIP provider 0-taka prefixes; no user minutes are deducted.
+// freeDest: provider 0-taka prefixes; no user minutes are deducted.
 // dest arrives after NormalizeNumber, so short codes appear as
 // "+16..." / "+100"; both forms must be checked.
 func freeDest(dest string) bool {

@@ -34,7 +34,7 @@ $ErrorActionPreference = "Stop"
 
 $FrpVersion = "0.72.1"
 $FrpBase = "https://github.com/fatedier/frp/releases/download/v$FrpVersion"
-$ForwarderBase = "https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.1"
+$ForwarderBase = "https://github.com/rafixbo/sip-callback-gateway/releases/download/v2.1.3"
 
 if ($Server -notmatch '^[A-Za-z0-9._:-]+$') { throw "Server contains unsupported characters." }
 if ($ProviderHost -notmatch '^[A-Za-z0-9._-]+$') { throw "ProviderHost contains unsupported characters." }

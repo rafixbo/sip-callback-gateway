@@ -15,14 +15,14 @@ import (
 func TestBindingsSurviveRestart(t *testing.T) {
 	srv, ct := testServer(t)
 	reg := ParseSip([]byte("REGISTER sip:sip-gateway SIP/2.0\r\nVia: SIP/2.0/UDP 10.0.0.5:5060;branch=z9hG4bKb1\r\n" +
-		"From: <sip:user1@sip-gateway>;tag=u1\r\nTo: <sip:user1@sip-gateway>\r\n" +
-		"Call-ID: regb@phone\r\nCSeq: 1 REGISTER\r\nContact: <sip:user1@10.0.0.5:5060>;expires=3600\r\nExpires: 3600\r\nContent-Length: 0\r\n\r\n"))
+		"From: <sip:alice1@sip-gateway>;tag=u1\r\nTo: <sip:alice1@sip-gateway>\r\n" +
+		"Call-ID: regb@phone\r\nCSeq: 1 REGISTER\r\nContact: <sip:alice1@10.0.0.5:5060>;expires=3600\r\nExpires: 3600\r\nContent-Length: 0\r\n\r\n"))
 	srv.handleRegister(reg, userAddr)
 	nonce := ParseAuth(ParseSip(ct.sent[len(ct.sent)-1].data).Get("www-authenticate"))["nonce"]
-	auth := DigestResponse("user1", "secret123", "sip-gateway", nonce, "REGISTER", "sip:sip-gateway")
+	auth := DigestResponse("alice1", "secret123", "sip-gateway", nonce, "REGISTER", "sip:sip-gateway")
 	reg2 := ParseSip([]byte("REGISTER sip:sip-gateway SIP/2.0\r\nVia: SIP/2.0/UDP 10.0.0.5:5060;branch=z9hG4bKb2\r\n" +
-		"From: <sip:user1@sip-gateway>;tag=u1\r\nTo: <sip:user1@sip-gateway>\r\n" +
-		"Call-ID: regb@phone\r\nCSeq: 2 REGISTER\r\nContact: <sip:user1@10.0.0.5:5060>;expires=3600\r\n" +
+		"From: <sip:alice1@sip-gateway>;tag=u1\r\nTo: <sip:alice1@sip-gateway>\r\n" +
+		"Call-ID: regb@phone\r\nCSeq: 2 REGISTER\r\nContact: <sip:alice1@10.0.0.5:5060>;expires=3600\r\n" +
 		"Authorization: " + auth + "\r\nExpires: 3600\r\nContent-Length: 0\r\n\r\n"))
 	srv.handleRegister(reg2, userAddr)
 	resp := string(ct.sent[len(ct.sent)-1].data)
@@ -43,11 +43,11 @@ func TestBindingsSurviveRestart(t *testing.T) {
 	}
 	// Simulated restart: new Server, same config files.
 	srv2 := NewServer(srv.cfg)
-	got := srv2.bindings["user1"]
+	got := srv2.bindings["alice1"]
 	if got == nil || got.String() != userAddr.String() {
 		t.Fatalf("binding not restored after restart: %v", got)
 	}
-	if exp := srv2.bindingExp["user1"]; !exp.After(time.Now()) || exp.After(time.Now().Add(3601*time.Second)) {
+	if exp := srv2.bindingExp["alice1"]; !exp.After(time.Now()) || exp.After(time.Now().Add(3601*time.Second)) {
 		t.Fatalf("restored expiry out of range: %v", exp)
 	}
 }
@@ -72,10 +72,10 @@ func TestLoadBindingsSkipsExpiredAndBad(t *testing.T) {
 
 func TestContactWithExpires(t *testing.T) {
 	cases := map[string]string{
-		"<sip:user1@10.0.0.5:5060>":                  "<sip:user1@10.0.0.5:5060>;expires=300",
-		"<sip:user1@10.0.0.5:5060>;expires=3600":     "<sip:user1@10.0.0.5:5060>;expires=300",
-		"<sip:user1@10.0.0.5:5060>;q=1;expires=3600": "<sip:user1@10.0.0.5:5060>;q=1;expires=300",
-		"<sip:user1@10.0.0.5:5060;transport=udp>":    "<sip:user1@10.0.0.5:5060;transport=udp>;expires=300",
+		"<sip:alice1@10.0.0.5:5060>":                  "<sip:alice1@10.0.0.5:5060>;expires=300",
+		"<sip:alice1@10.0.0.5:5060>;expires=3600":     "<sip:alice1@10.0.0.5:5060>;expires=300",
+		"<sip:alice1@10.0.0.5:5060>;q=1;expires=3600": "<sip:alice1@10.0.0.5:5060>;q=1;expires=300",
+		"<sip:alice1@10.0.0.5:5060;transport=udp>":    "<sip:alice1@10.0.0.5:5060;transport=udp>;expires=300",
 	}
 	for in, want := range cases {
 		if got := contactWithExpires(in, 300); got != want {

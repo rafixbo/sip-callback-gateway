@@ -138,7 +138,7 @@ func TestGateway503WhenRelayOffline(t *testing.T) {
 	srv, ct := testServer(t)
 	srv.cfg.TrunkProxy = "127.0.0.1:15060"
 	srv.trunks[0].RelayOffline = true
-	prov, usr := gwInvite(srv, ct, "off1", "01700000001")
+	prov, usr := gwInvite(srv, ct, "off1", "01300000000")
 	if len(prov) != 0 {
 		t.Fatalf("no trunk INVITE may be sent while relay offline, got %d", len(prov))
 	}
@@ -152,7 +152,7 @@ func TestGateway503WhenRelayOffline(t *testing.T) {
 // with 503.
 func TestInviteNoResponseTimeoutReleasesSlot(t *testing.T) {
 	srv, ct := testServer(t)
-	prov, _ := gwInvite(srv, ct, "leak1", "01700000001")
+	prov, _ := gwInvite(srv, ct, "leak1", "01300000000")
 	if len(prov) != 1 {
 		t.Fatal("expected trunk INVITE")
 	}

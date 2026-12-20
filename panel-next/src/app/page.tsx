@@ -54,6 +54,9 @@ type Trunk = {
   enabled: boolean; registered: boolean; relay_offline?: boolean;
   assigned_to?: string[]; api_user?: string; has_api_pass?: boolean;
   balance?: number | null; balance_checked_at?: string; balance_error?: string;
+  api_base?: string; register_state?: string; last_register_error?: string;
+  last_register_at?: string; last_register_code?: number;
+  next_register_at?: string; register_retry_in_sec?: number;
 };
 type GwUser = {
   username: string; enabled: boolean; max_minutes: number; used_seconds: number;
@@ -384,7 +387,11 @@ export default function Page() {
 
   // trunk form
   const [tName, setTName] = useState("");
-  const [thost, setThost] = useState("provider.example.com");
+  const [thost, setThost] = useState("");
+  const [providerHost, setProviderHost] = useState("");
+  const [tapiBase, setTapiBase] = useState("");
+  const [aapiBase, setAapiBase] = useState("");
+  const [showTpass, setShowTpass] = useState(false);
   const [tuser, setTuser] = useState("");
   const [tpass, setTpass] = useState("");
   const [tmax, setTmax] = useState(2);
@@ -439,6 +446,7 @@ export default function Page() {
       setCalls(r.data.active_calls || []);
       setCdr(r.data.cdr || []);
       if (r.data.balance_code) setBalanceCode(r.data.balance_code);
+      if (r.data.provider_host !== undefined) setProviderHost(r.data.provider_host || "");
       setBalanceEgressIp(r.data.balance_egress_ip || "");
       setBalanceEgressCheckedAt(r.data.balance_egress_checked_at || "");
       setBalanceEgressError(r.data.balance_egress_error || "");
@@ -492,13 +500,13 @@ export default function Page() {
   };
 
   const openAddTrunk = () => {
-    setTName(""); setThost("provider.example.com"); setTuser(""); setTpass("");
+    setTName(""); setThost(providerHost || ""); setTuser(""); setTpass(""); setShowTpass(false); setTapiBase(providerHost ? `https://${providerHost}` : "");
     setTmax(2); setTenabled(true); setTapiuser(""); setTapipass(""); setTerr("");
     setTrunkDialog({ mode: "add" });
   };
   const openEditTrunk = (t: Trunk) => {
     setTName(t.sip_user); setThost(t.sip_host); setTuser(t.sip_user); setTpass("");
-    setTmax(t.max_calls); setTenabled(t.enabled); setTerr("");
+    setTmax(t.max_calls); setTenabled(t.enabled); setTerr(""); setShowTpass(false);
     setTrunkDialog({ mode: "edit", trunk: t });
   };
   const saveTrunk = async () => {
@@ -508,7 +516,7 @@ export default function Page() {
         method: "POST",
         body: JSON.stringify({
           sip_host: thost, sip_user: tuser, sip_pass: tpass, max_calls: tmax,
-          api_user: tapiuser, api_pass: tapipass,
+          api_user: tapiuser, api_pass: tapipass, api_base: tapiBase,
         }),
       });
       if (!r.data.ok) { setTerr(r.data.error || "Could not add the trunk. Try again."); return; }
@@ -535,7 +543,7 @@ export default function Page() {
   const saveApi = async () => {
     if (!apiDialog) return;
     const r = await api(`/api/trunks/${apiDialog.id}/api`, {
-      method: "POST", body: JSON.stringify({ api_user: auser, api_pass: apass }),
+      method: "POST", body: JSON.stringify({ api_user: auser, api_pass: apass, api_base: aapiBase }),
     });
     if (!r.data.ok) { setToast(r.data.error || "Could not save balance API credentials."); return; }
     setApiDialog(null);
@@ -734,7 +742,7 @@ export default function Page() {
         </Typography>
       )}
       {!!t.balance_error && (
-        <Typography variant="caption" color="error">Check failed</Typography>
+        <Typography variant="caption" color="error">{t.balance_error}</Typography>
       )}
       {!!t.has_api_pass && (
         balanceEgressIp ? (
@@ -762,7 +770,13 @@ export default function Page() {
       {t.relay_offline
         ? <Chip size="small" color="error" label="Relay offline" />
         : <StatusChip ok={t.registered}
-            label={!t.enabled ? "Disabled" : t.registered ? "Registered" : "Registering"} />}
+            label={!t.enabled ? "Disabled" : t.registered ? "Registered" : t.last_register_error ? "Register failed" : "Registering"} />}
+      {!!t.last_register_error && !t.registered && (
+        <Typography variant="caption" color="error" sx={{ width: "100%" }}>
+          {t.last_register_error}
+          {t.register_retry_in_sec ? ` · retry in ${t.register_retry_in_sec}s` : ""}
+        </Typography>
+      )}
       <Chip size="small" variant="outlined" color={t.has_api_pass ? "success" : "default"}
         label={t.has_api_pass ? "Balance API set" : "No balance API"} />
     </Stack>
@@ -813,7 +827,7 @@ export default function Page() {
               <Button variant="outlined" size="large" startIcon={<EditIcon />}
                 onClick={(e) => { e.stopPropagation(); openEditTrunk(t); }}>Edit</Button>
               <Button variant="outlined" size="large" startIcon={<KeyIcon />}
-                onClick={(e) => { e.stopPropagation(); setAuser(t.api_user || ""); setApass(""); setApiDialog(t); }}>API</Button>
+                onClick={(e) => { e.stopPropagation(); setAuser(t.api_user || ""); setApass(""); setAapiBase(t.api_base || (t.sip_host ? `https://${t.sip_host}` : "")); setApiDialog(t); }}>API</Button>
               <Button variant="outlined" color="error" size="large" startIcon={<DeleteIcon />}
                 onClick={(e) => { e.stopPropagation(); setConfirmDel({ kind: "trunk", id: t.id, label: `${t.sip_user}@${t.sip_host}` }); }}>Delete</Button>
             </Box>
@@ -869,7 +883,7 @@ export default function Page() {
                   </IconButton>
                 </Tooltip>
                 <Button size="small" startIcon={<KeyIcon />} onClick={() => {
-                  setAuser(t.api_user || ""); setApass(""); setApiDialog(t);
+                  setAuser(t.api_user || ""); setApass(""); setAapiBase(t.api_base || (t.sip_host ? `https://${t.sip_host}` : "")); setApiDialog(t);
                 }}>API</Button>
                 <Tooltip title="Delete trunk">
                   <IconButton color="error" aria-label={`Delete trunk ${t.sip_user}`}
@@ -1455,6 +1469,21 @@ export default function Page() {
               </RadioGroup>
             </CardContent></Card>
             <Card><CardContent>
+              <Typography variant="h6" fontWeight={800}>Provider host</Typography>
+              <Typography color="text.secondary" sx={{ mb: 2 }}>
+                Default SIP provider host for new trunks. Pushed to the relay forwarder automatically.
+              </Typography>
+              <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
+                <TextField label="Provider SIP host" value={providerHost} onChange={(e) => setProviderHost(e.target.value)}
+                  placeholder="sip.your-provider.com" sx={{ flex: 1, minWidth: 220 }} />
+                <Button variant="contained" onClick={async () => {
+                  const r = await api("/api/settings", { method: "POST", body: JSON.stringify({ provider_host: providerHost }) });
+                  setToast(r.data.ok ? "Provider host saved" : r.data.error || "Could not save");
+                  refresh();
+                }}>Save provider</Button>
+              </Stack>
+            </CardContent></Card>
+            <Card><CardContent>
               <Typography variant="h6" fontWeight={800}>Gateway server</Typography>
               <Typography color="text.secondary" sx={{ mb: 2 }}>
                 Point PortSIP / Groundwire to this server with a gateway user account.
@@ -1774,9 +1803,19 @@ export default function Page() {
           <Stack spacing={2.5} sx={{ mt: 1 }}>
             <TextField fullWidth label="Name (SIP number)" value={tuser}
               onChange={(e) => { setTuser(e.target.value); setTName(e.target.value); }} />
-            <TextField fullWidth label="SIP host" value={thost} onChange={(e) => setThost(e.target.value)} />
+            <TextField fullWidth label="Provider SIP host" value={thost} onChange={(e) => setThost(e.target.value)} placeholder="sip.your-provider.com" helperText="Your provider host from Settings or enter it here. Example hosts are rejected." />
             <TextField fullWidth label={trunkDialog?.mode === "edit" ? "SIP password (blank = keep current)" : "SIP password"}
-              type="password" value={tpass} onChange={(e) => setTpass(e.target.value)} />
+              type={showTpass ? "text" : "password"} value={tpass} onChange={(e) => setTpass(e.target.value)} />
+            {trunkDialog?.mode === "edit" && (
+              <Stack direction="row" spacing={1}>
+                <Button size="small" variant="outlined" onClick={async () => {
+                  const r = await api(`/api/trunks/${trunkDialog.trunk.id}/reveal-pass`, { method: "POST" });
+                  if (r.data.ok) { setTpass(r.data.sip_pass || ""); setShowTpass(true); }
+                  else setTerr(r.data.error || "Could not reveal password");
+                }}>Reveal password</Button>
+                <Button size="small" variant="outlined" disabled={!tpass} onClick={() => copyText(tpass, "SIP password")}>Copy password</Button>
+              </Stack>
+            )}
             <TextField fullWidth label="Max simultaneous calls" type="number" value={tmax}
               onChange={(e) => setTmax(parseInt(e.target.value) || 1)} inputProps={{ min: 1, max: 100 }} />
             <Stack direction="row" justifyContent="space-between" alignItems="center">
@@ -1792,6 +1831,9 @@ export default function Page() {
                   onChange={(e) => setTapiuser(e.target.value)} />
                 <TextField fullWidth label="Provider portal API password" type="password" value={tapipass}
                   onChange={(e) => setTapipass(e.target.value)} />
+                <TextField fullWidth label="Provider API base URL" value={tapiBase}
+                  onChange={(e) => setTapiBase(e.target.value)} placeholder="https://your-provider.com"
+                  helperText="Balance login goes to this base via the relay." />
               </>
             )}
             {terr && <Alert severity="error">{terr}</Alert>}
@@ -1818,6 +1860,9 @@ export default function Page() {
               onChange={(e) => setAuser(e.target.value)} autoFocus />
             <TextField fullWidth label="Provider portal API password (blank = keep current)" type="password"
               value={apass} onChange={(e) => setApass(e.target.value)} />
+            <TextField fullWidth label="Provider API base URL" value={aapiBase}
+              onChange={(e) => setAapiBase(e.target.value)} placeholder="https://your-provider.com"
+              helperText="Balance login goes to this base via the relay. Wrong base causes login 502." />
           </Stack>
         </DialogContent>
         <DialogActions>
@@ -1962,7 +2007,7 @@ export default function Page() {
                 setConfirmDel({ kind: "trunk", id: t.id, label: `${t.sip_user}@${t.sip_host}` });
               }}>Delete</Button>
               <Button startIcon={<KeyIcon />} onClick={() => {
-                setAuser(t.api_user || ""); setApass(""); setApiDialog(t);
+                setAuser(t.api_user || ""); setApass(""); setAapiBase(t.api_base || (t.sip_host ? `https://${t.sip_host}` : "")); setApiDialog(t);
               }}>API</Button>
               <Button startIcon={<EditIcon />} onClick={() => openEditTrunk(t)}>Edit</Button>
               <Button variant="contained" onClick={() => setProfileId(null)}>Close</Button>

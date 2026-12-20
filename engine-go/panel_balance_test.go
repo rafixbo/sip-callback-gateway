@@ -15,7 +15,7 @@ func TestPanelTrunkBalanceCheckAndStatus(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/egress-ip":
-			w.Write([]byte("198.51.100.21"))
+			w.Write([]byte("203.0.113.20"))
 		case "/api/login":
 			w.Write([]byte(`{"token":"tok-panel"}`))
 		case "/api/clients/me":
@@ -86,7 +86,7 @@ func TestPanelTrunkBalanceCheckAndStatus(t *testing.T) {
 	if !strings.Contains(body, `"balance":88.25`) || !strings.Contains(body, "balance_checked_at") {
 		t.Fatalf("status missing balance: %s", body)
 	}
-	if !strings.Contains(body, `"balance_egress_ip":"198.51.100.21"`) || !strings.Contains(body, "balance_egress_checked_at") {
+	if !strings.Contains(body, `"balance_egress_ip":"203.0.113.20"`) || !strings.Contains(body, "balance_egress_checked_at") {
 		t.Fatalf("status missing egress ip: %s", body)
 	}
 	if strings.Contains(body, "portal-secret") || strings.Contains(body, "sip-secret") {

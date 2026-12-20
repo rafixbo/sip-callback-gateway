@@ -8,9 +8,9 @@ import (
 
 func TestByePerDialogCSeq(t *testing.T) {
 	s, ct := testServer(t)
-	leg := &Leg{CallID: "abc", Kind: "inbound-trunk", Dest: "09649000004",
-		RemoteURI: "sip:09649000004@203.0.113.20:5060",
-		LocalURI:  "sip:09649000001@203.0.113.20", RemoteDialogURI: "sip:09649000004@203.0.113.20:5060",
+	leg := &Leg{CallID: "abc", Kind: "inbound-trunk", Dest: "09638954227",
+		RemoteURI: "sip:09638954227@103.170.231.10:5060",
+		LocalURI:  "sip:09649000001@103.170.231.10", RemoteDialogURI: "sip:09638954227@103.170.231.10:5060",
 		LocalTag: "ourtag", RemoteTag: "973170", CSeq: 1,
 		Addr: &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 22651}}
 	s.SendBye(leg, "")
@@ -18,10 +18,10 @@ func TestByePerDialogCSeq(t *testing.T) {
 	if !strings.Contains(sent, "CSeq: 2 BYE") {
 		t.Fatalf("BYE CSeq not INVITE+1:\n%s", sent)
 	}
-	if !strings.Contains(sent, "From: <sip:09649000001@203.0.113.20>;tag=ourtag") {
+	if !strings.Contains(sent, "From: <sip:09649000001@103.170.231.10>;tag=ourtag") {
 		t.Fatalf("BYE From/tag wrong:\n%s", sent)
 	}
-	if !strings.Contains(sent, "To: <sip:09649000004@203.0.113.20:5060>;tag=973170") {
+	if !strings.Contains(sent, "To: <sip:09638954227@103.170.231.10:5060>;tag=973170") {
 		t.Fatalf("BYE To/tag wrong:\n%s", sent)
 	}
 }

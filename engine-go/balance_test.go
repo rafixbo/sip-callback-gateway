@@ -93,7 +93,7 @@ func TestIvrCodesAndInfo(t *testing.T) {
 	}
 	s.cdr = []map[string]interface{}{
 		{"user": "alice", "dest": "000", "duration_sec": int64(59)},
-		{"user": "alice", "dest": "+8801700000001", "duration_sec": int64(75)},
+		{"user": "alice", "dest": "+8801300000000", "duration_sec": int64(75)},
 	}
 	sp, err = s.ivrInfo("003", "alice", GwUser{}, nil)
 	if err != nil || sp.amount != 75 {

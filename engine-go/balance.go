@@ -1,11 +1,11 @@
 package main
 
-// SIP provider balance IVR: a gateway user dials the balance code (default
+// provider balance IVR: a gateway user dials the balance code (default
 // 000), the engine answers locally (no trunk call, no minutes deducted),
-// fetches the balance from the SIP provider portal API and speaks it.
+// fetches the balance from the provider portal API and speaks it.
 //
-// The API request MUST egress via the router local IP, never the server
-// server IP. Path: engine -> frps vhost (127.0.0.1:7530, Host
+// The API request MUST egress via the router BD IP, never the server
+// Poland IP. Path: engine -> frps vhost (127.0.0.1:7530, Host
 // balance.local) -> frpc http proxy on the router -> forwarder HTTP
 // proxy on 127.0.0.1:18080 -> https://provider.example.com. Credentials and the
 // bearer token are never logged.
@@ -50,7 +50,8 @@ func (s *Server) balanceCode() string {
 }
 
 type balanceSettings struct {
-	BalanceCode string `json:"balance_code"`
+	BalanceCode  string `json:"balance_code"`
+	ProviderHost string `json:"provider_host,omitempty"`
 }
 
 func (s *Server) settingsFile() string {
@@ -63,10 +64,38 @@ func (s *Server) loadSettings() {
 		return
 	}
 	var st balanceSettings
-	if json.Unmarshal(data, &st) == nil && st.BalanceCode != "" {
+	if json.Unmarshal(data, &st) == nil {
 		s.mu.Lock()
-		s.balanceCodeVal = st.BalanceCode
+		if st.BalanceCode != "" {
+			s.balanceCodeVal = st.BalanceCode
+		}
+		s.providerHostVal = st.ProviderHost
 		s.mu.Unlock()
+	}
+}
+
+func (s *Server) providerHost() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.providerHostVal
+}
+
+func (s *Server) saveProviderHost(host string) {
+	s.mu.Lock()
+	s.providerHostVal = host
+	s.mu.Unlock()
+	s.persistSettings()
+}
+
+func (s *Server) persistSettings() {
+	s.mu.Lock()
+	st := balanceSettings{BalanceCode: s.balanceCodeVal, ProviderHost: s.providerHostVal}
+	s.mu.Unlock()
+	data, _ := json.MarshalIndent(st, "", "  ")
+	os.MkdirAll(filepath.Dir(s.settingsFile()), 0755)
+	tmp := s.settingsFile() + ".tmp"
+	if os.WriteFile(tmp, data, 0600) == nil {
+		os.Rename(tmp, s.settingsFile())
 	}
 }
 
@@ -74,7 +103,7 @@ func (s *Server) saveBalanceCode(code string) {
 	s.mu.Lock()
 	s.balanceCodeVal = code
 	s.mu.Unlock()
-	data, _ := json.MarshalIndent(balanceSettings{BalanceCode: code}, "", "  ")
+	data, _ := json.MarshalIndent(balanceSettings{BalanceCode: code, ProviderHost: s.providerHost()}, "", "  ")
 	os.MkdirAll(filepath.Dir(s.settingsFile()), 0755)
 	tmp := s.settingsFile() + ".tmp"
 	if os.WriteFile(tmp, data, 0600) == nil {
@@ -105,7 +134,7 @@ func (s *Server) pickBalanceTrunk(u GwUser) *Trunk {
 	return nil
 }
 
-// parseBalance extracts the balance from an SIP provider /api/clients/me body.
+// parseBalance extracts the balance from an provider /api/clients/me body.
 func parseBalance(data []byte) (float64, error) {
 	var body struct {
 		Balance *float64 `json:"balance"`
@@ -165,7 +194,7 @@ func parseToken(data []byte) (string, error) {
 	return body.Token, nil
 }
 
-// Token cache: SIP provider JWTs live about a day; caching avoids a login
+// Token cache: provider JWTs live about a day; caching avoids a login
 // round-trip (and its latency) on every 000 call.
 type cachedToken struct {
 	token string
@@ -209,7 +238,7 @@ func trunkBalanceInfo(apiUser string) (interface{}, string, string) {
 
 // Balance egress IP: fetched through the same router proxy
 // (GET /egress-ip -> forwarder -> https://api.ipify.org from the
-// router), so the panel shows exactly which IP SIP provider sees for
+// router), so the panel shows exactly which IP provider sees for
 // balance checks. Cached 5 minutes.
 var (
 	egressMu      sync.Mutex
@@ -315,9 +344,77 @@ func storeBalanceError(apiUser string, err error) {
 	balanceCacheMu.Unlock()
 }
 
+// pushProviderConfig tells the relay forwarder which provider host /
+// API base to use, so GUI trunk/settings values take effect without
+// editing forwarder environment variables on the router/PC.
+func pushProviderConfig(host, apiBase string) error {
+	if host == "" && apiBase == "" {
+		return nil
+	}
+	if apiBase == "" && host != "" {
+		apiBase = "https://" + host
+	}
+	body, _ := json.Marshal(map[string]string{"provider_host": host, "provider_api_base": apiBase})
+	client := &http.Client{Timeout: 10 * time.Second}
+	req, err := http.NewRequest("POST", balanceProxyBase()+"/provider-config", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Host = "balance.local"
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("relay/forwarder unreachable for provider config: %v", err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode == 404 {
+		// Older forwarder without /provider-config: keep going with
+		// its built-in provider; balance error will say if it fails.
+		log.Printf("Relay forwarder is old (no provider-config); update relay client to use GUI provider host")
+		return nil
+	}
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("forwarder rejected provider config (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(data)))
+	}
+	log.Printf("Provider config pushed to relay: host=%s api_base=%s", host, apiBase)
+	return nil
+}
+
+func humanBalanceError(stage string, status int, detail string) error {
+	detail = strings.TrimSpace(detail)
+	if len(detail) > 180 {
+		detail = detail[:180]
+	}
+	switch {
+	case status == 401 || status == 403:
+		return fmt.Errorf("provider %s rejected credentials (HTTP %d) - check balance API username/password", stage, status)
+	case status == 502 || status == 503 || status == 504:
+		if detail != "" {
+			return fmt.Errorf("provider %s failed via relay (HTTP %d): %s - check provider API base in trunk API settings and relay connection", stage, status, detail)
+		}
+		return fmt.Errorf("provider %s failed via relay (HTTP %d) - check provider API base in trunk API settings and relay connection", stage, status)
+	case status != 0:
+		if detail != "" {
+			return fmt.Errorf("provider %s failed (HTTP %d): %s", stage, status, detail)
+		}
+		return fmt.Errorf("provider %s failed (HTTP %d)", stage, status)
+	default:
+		return fmt.Errorf("provider %s failed: %s", stage, detail)
+	}
+}
+
 // refreshTrunkBalance forces a live fetch through the router proxy
 // (panel Check balance button), bypassing the cache.
 func refreshTrunkBalance(apiUser, apiPass string) (float64, error) {
+	return refreshTrunkBalanceFor("", "", apiUser, apiPass)
+}
+
+func refreshTrunkBalanceFor(host, apiBase, apiUser, apiPass string) (float64, error) {
+	if err := pushProviderConfig(host, apiBase); err != nil {
+		storeBalanceError(apiUser, err)
+		return 0, err
+	}
 	fetchBalanceEgressIP(balanceProxyBase())
 	bal, err := fetchProviderBalanceLive(balanceProxyBase(), apiUser, apiPass)
 	if err == nil {
@@ -352,13 +449,13 @@ func storeBalanceCache(apiUser string, balance float64) {
 func (s *Server) prefetchBalancesLoop() {
 	for {
 		s.mu.Lock()
-		type cred struct{ user, pass string }
+		type cred struct{ host, apiBase, user, pass string }
 		var creds []cred
 		seen := map[string]bool{}
 		for _, t := range s.trunks {
 			if t.Enabled && t.ApiUser != "" && t.ApiPass != "" && !seen[t.ApiUser] {
 				seen[t.ApiUser] = true
-				creds = append(creds, cred{t.ApiUser, t.ApiPass})
+				creds = append(creds, cred{t.Host, t.ApiBase, t.ApiUser, t.ApiPass})
 			}
 		}
 		s.mu.Unlock()
@@ -368,6 +465,11 @@ func (s *Server) prefetchBalancesLoop() {
 			}
 		}
 		for _, c := range creds {
+			if err := pushProviderConfig(c.host, c.apiBase); err != nil {
+				storeBalanceError(c.user, err)
+				log.Printf("Balance prefetch failed: %v", err)
+				continue
+			}
 			if bal, err := fetchProviderBalanceLive(balanceProxyBase(), c.user, c.pass); err == nil {
 				storeBalanceCache(c.user, bal)
 				storeBalanceError(c.user, nil)
@@ -470,7 +572,7 @@ func fetchProviderBalance(base, apiUser, apiPass string) (float64, error) {
 	if bal, ok := cachedBalanceFresh(apiUser); ok {
 		return bal, nil
 	}
-	// Stale fallback: SIP provider can take 23-27s; never make the caller
+	// Stale fallback: provider can take 23-27s; never make the caller
 	// wait when a last-known balance exists. Refresh in background.
 	balanceCacheMu.Lock()
 	stale, hasStale := balanceCache[apiUser]
@@ -506,11 +608,11 @@ func fetchProviderBalanceLive(base, apiUser, apiPass string) (float64, error) {
 				"username": apiUser, "password": apiPass})
 			status, data, err := balanceRequest(client, "POST", base+"/api/login", loginBody, "")
 			if err != nil {
-				lastErr = err
+				lastErr = humanBalanceError("login", 0, err.Error())
 				continue
 			}
 			if status != 200 {
-				lastErr = fmt.Errorf("login status %d", status)
+				lastErr = humanBalanceError("login", status, string(data))
 				continue
 			}
 			token, err = parseToken(data)
@@ -532,11 +634,11 @@ func fetchProviderBalanceLive(base, apiUser, apiPass string) (float64, error) {
 			tokenCacheMu.Lock()
 			delete(tokenCache, apiUser)
 			tokenCacheMu.Unlock()
-			lastErr = fmt.Errorf("clients/me status %d", status)
+			lastErr = humanBalanceError("balance fetch", status, "")
 			continue
 		}
 		if status != 200 {
-			lastErr = fmt.Errorf("clients/me status %d", status)
+			lastErr = humanBalanceError("balance fetch", status, "")
 			continue
 		}
 		return bal, nil
@@ -959,11 +1061,14 @@ func (s *Server) speakDigits(rtp *RTPSession, text, prefix string) {
 	}
 }
 
-// ivrInfo per code: balance code = SIP provider balance, 001 = remaining
+// ivrInfo per code: balance code = provider balance, 001 = remaining
 // minutes, 002 = trunk number + registered(1/0), 003 = last call secs.
 func (s *Server) ivrInfo(code, username string, gwUser GwUser, trunk *Trunk) (ivrSpeech, error) {
 	switch code {
 	case s.balanceCode():
+		if perr := pushProviderConfig(trunk.Host, trunk.ApiBase); perr != nil {
+			log.Printf("Balance provider config push failed: %v", perr)
+		}
 		balance, err := fetchProviderBalance(balanceProxyBase(), trunk.ApiUser, trunk.ApiPass)
 		if err != nil {
 			return ivrSpeech{}, err

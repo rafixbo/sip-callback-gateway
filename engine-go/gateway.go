@@ -798,7 +798,7 @@ func (s *Server) ServeForever() error {
 		s.SetTrunks(nil)
 	}
 	if s.cfg.PanelLocal {
-		// Everything local: seed from the server once, then local files are the source.
+		// Everything local: seed from hosting once, then local files are the source.
 		// If seeding fails, never write an empty trunks.json or later boots
 		// would never seed again and trunks would vanish. Empty/null files
 		// also trigger a seed retry.

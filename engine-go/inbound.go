@@ -17,7 +17,7 @@ import (
 // group member at once (ring group); the first to answer wins and the
 // others are cancelled. Shared-pool DIDs keep the callback flow.
 //
-// Legs: "inbound-trunk" is the SIP provider side (incoming INVITE), each member
+// Legs: "inbound-trunk" is the provider side (incoming INVITE), each member
 // side reuses Kind "gateway-user" with Inbound=true so panel active
 // calls, re-register orphan cutting, watchdog silence and CDR all work;
 // recordUsage deducts zero minutes for inbound legs. Cancelled member
@@ -549,7 +549,7 @@ func (s *Server) handleInboundUserResponse(msg *SipMessage, pend *Pend, addr *ne
 	log.Printf("Response (INVITE inbound-user -> %s): %d %s", userLeg.RemoteUser, msg.StatusCode, msg.Reason)
 	switch {
 	case msg.StatusCode < 200:
-		// 100/180/183 from a phone; SIP provider already has 180 Ringing.
+		// 100/180/183 from a phone; provider already has 180 Ringing.
 		return
 	case msg.StatusCode == 200:
 		userLeg.RouteSet = RouteSetForDialog(msg, false)
@@ -604,7 +604,7 @@ func (s *Server) ackInboundUser(msg *SipMessage, userLeg *Leg, addr *net.UDPAddr
 	s.transport.Send(req, addr)
 }
 
-// bridgeInbound: the winning member answered; answer SIP provider and bridge RTP.
+// bridgeInbound: the winning member answered; answer provider and bridge RTP.
 func (s *Server) bridgeInbound(msg *SipMessage, trunkLeg, userLeg *Leg, addr *net.UDPAddr) {
 	_, userPort := SdpParse(msg.Body)
 	// Symmetric RTP, always: ignore SDP media IP, use the actual
@@ -667,7 +667,7 @@ func (s *Server) bridgeInbound(msg *SipMessage, trunkLeg, userLeg *Leg, addr *ne
 			delete(s.legs, userLeg.CallID)
 			s.mu.Unlock()
 			s.cleanupInboundTrunk(trunkLeg)
-			log.Printf("Inbound bridge aborted before answering SIP provider (DID %s)", trunkLeg.LocalUser)
+			log.Printf("Inbound bridge aborted before answering provider (DID %s)", trunkLeg.LocalUser)
 			return
 		}
 		now := time.Now()
@@ -697,7 +697,7 @@ func (s *Server) bridgeInbound(msg *SipMessage, trunkLeg, userLeg *Leg, addr *ne
 		trunkLeg.LocalTag, sdp, nil, trunkLeg.LocalUser)
 	log.Printf("SIP-TRACE out 200: %s", TraceHeaders(answer))
 	s.transport.Send(answer, trunkLeg.Addr)
-	// Retransmit the 200 OK until SIP provider ACKs (UDP).
+	// Retransmit the 200 OK until provider ACKs (UDP).
 	go func() {
 		for i := 0; i < 5; i++ {
 			time.Sleep(2 * time.Second)
@@ -715,7 +715,7 @@ func (s *Server) bridgeInbound(msg *SipMessage, trunkLeg, userLeg *Leg, addr *ne
 		userIP, userPort, trunkLeg.UserRemoteIP, trunkLeg.UserRemotePort)
 }
 
-// handleInboundCancel: SIP provider caller hung up while members were ringing.
+// handleInboundCancel: provider caller hung up while members were ringing.
 func (s *Server) handleInboundCancel(trunkLeg *Leg) {
 	if trunkLeg.Answered {
 		return

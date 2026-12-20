@@ -181,9 +181,35 @@ func (p *panelServer) status(w http.ResponseWriter, r *http.Request) {
 			routerLastSeen = t.RelayLastSeen
 		}
 		balance, checkedAt, balanceErr := trunkBalanceInfo(t.ApiUser)
+		regState := "registering"
+		if !t.Enabled {
+			regState = "disabled"
+		} else if t.RelayOffline {
+			regState = "relay_offline"
+		} else if t.Registered {
+			regState = "registered"
+		} else if t.LastRegError != "" {
+			regState = "failed"
+		}
+		nextReg := ""
+		retryIn := 0
+		if !t.nextRegisterAt.IsZero() {
+			nextReg = t.nextRegisterAt.Format(time.RFC3339)
+			if d := int(time.Until(t.nextRegisterAt).Seconds()); d > 0 {
+				retryIn = d
+			}
+		}
+		lastReg := ""
+		if !t.LastRegAt.IsZero() {
+			lastReg = t.LastRegAt.Format(time.RFC3339)
+		}
 		trunks = append(trunks, map[string]interface{}{
 			"id": t.ID, "sip_host": t.Host, "sip_user": t.User,
-			"max_calls": t.MaxCalls, "active": t.Active,
+			"api_base": t.ApiBase, "register_state": regState,
+			"last_register_error": t.LastRegError, "last_register_at": lastReg,
+			"last_register_code": t.LastRegCode, "next_register_at": nextReg,
+			"register_retry_in_sec": retryIn,
+			"max_calls":             t.MaxCalls, "active": t.Active,
 			"enabled": t.Enabled, "registered": t.Registered,
 			"relay_offline": t.RelayOffline, "api_user": t.ApiUser,
 			"has_api_pass": t.ApiPass != "",
@@ -225,10 +251,15 @@ func (p *panelServer) status(w http.ResponseWriter, r *http.Request) {
 				bytesRx = leg.RTP.RxPackets.Load() * 172
 				bytesTx = leg.RTP.TxPackets.Load() * 172
 			}
+			mediaIP := ""
+			if leg.Peer != nil && leg.Peer.Addr != nil {
+				mediaIP = leg.Peer.Addr.IP.String()
+			}
 			calls = append(calls, map[string]interface{}{
 				"user": leg.RemoteUser, "dest": leg.Dest, "trunk": trunkName,
 				"direction": direction, "started_at": startedAt,
-				"client_ip": clientIP, "codec": "G.711",
+				"client_ip": clientIP, "media_ip": mediaIP,
+				"network": networkOf(leg.Dest), "codec": "G.711a",
 				"bytes_rx": bytesRx, "bytes_tx": bytesTx,
 				"answered": leg.Answered, "duration_sec": dur})
 		}
@@ -262,11 +293,11 @@ func (p *panelServer) status(w http.ResponseWriter, r *http.Request) {
 	}
 	router := map[string]interface{}{"connected": routerConnected, "egress_ip": egressIP, "last_seen": routerLastSeenStr}
 	jsonOut(w, 200, map[string]interface{}{"ok": true, "trunks": trunks, "users": ulist,
-		"balance_code": s.balanceCode(), "admin_username": p.adminUsername(),
+		"balance_code": s.balanceCode(), "provider_host": s.providerHost(), "admin_username": p.adminUsername(),
 		"balance_egress_ip": egressIP, "balance_egress_checked_at": egressCheckedAt,
 		"balance_egress_error": egressErr,
-		"router": router, "server_ip": os.Getenv("SERVER_IP"), "frp_token": os.Getenv("FRP_TOKEN"),
-		"active_calls":         calls, "cdr": cdr})
+		"router":               router, "server_ip": os.Getenv("SERVER_IP"), "frp_token": os.Getenv("FRP_TOKEN"),
+		"active_calls": calls, "cdr": cdr})
 }
 
 // ---------- trunk/user file persistence ----------
@@ -301,7 +332,7 @@ func (s *Server) readTrunkConfigs() []trunkConfig {
 		en := t.Enabled
 		out = append(out, trunkConfig{ID: t.ID, SipHost: t.Host, SipPort: t.Port,
 			SipUser: t.User, SipPass: t.Pass, MaxCalls: t.MaxCalls, Enabled: &en,
-			ApiUser: t.ApiUser, ApiPass: t.ApiPass})
+			ApiUser: t.ApiUser, ApiPass: t.ApiPass, ApiBase: t.ApiBase})
 	}
 	return out
 }
@@ -319,6 +350,11 @@ func (s *Server) applyTrunks(configs []trunkConfig) {
 	}
 }
 
+func validProviderHost(h string) bool {
+	h = strings.TrimSpace(strings.ToLower(h))
+	return h != "" && !strings.Contains(h, "example.com") && !strings.Contains(h, " ") && !strings.Contains(h, "/")
+}
+
 func (p *panelServer) trunks(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		jsonOut(w, 405, map[string]interface{}{"ok": false})
@@ -331,12 +367,16 @@ func (p *panelServer) trunks(w http.ResponseWriter, r *http.Request) {
 		MaxCalls int    `json:"max_calls"`
 		ApiUser  string `json:"api_user"`
 		ApiPass  string `json:"api_pass"`
+		ApiBase  string `json:"api_base"`
 	}
 	json.NewDecoder(r.Body).Decode(&body)
 	body.Host = strings.TrimSpace(body.Host)
+	if body.Host == "" {
+		body.Host = p.srv.providerHost()
+	}
 	body.User = strings.TrimSpace(body.User)
-	if body.Host == "" || body.User == "" || body.Pass == "" {
-		jsonOut(w, 400, map[string]interface{}{"ok": false, "error": "host, user and password are required"})
+	if !validProviderHost(body.Host) || body.User == "" || body.Pass == "" {
+		jsonOut(w, 400, map[string]interface{}{"ok": false, "error": "enter your real provider SIP host (not an example), user and password"})
 		return
 	}
 	if body.MaxCalls < 1 || body.MaxCalls > 100 {
@@ -352,7 +392,7 @@ func (p *panelServer) trunks(w http.ResponseWriter, r *http.Request) {
 	en := true
 	configs = append(configs, trunkConfig{ID: randHex(4), SipHost: body.Host,
 		SipUser: body.User, SipPass: body.Pass, MaxCalls: body.MaxCalls, Enabled: &en,
-		ApiUser: strings.TrimSpace(body.ApiUser), ApiPass: body.ApiPass})
+		ApiUser: strings.TrimSpace(body.ApiUser), ApiPass: body.ApiPass, ApiBase: strings.TrimSpace(body.ApiBase)})
 	p.srv.applyTrunks(configs)
 	jsonOut(w, 200, map[string]interface{}{"ok": true})
 }
@@ -396,6 +436,10 @@ func (p *panelServer) trunkAction(w http.ResponseWriter, r *http.Request) {
 		for i := range configs {
 			if configs[i].ID == id {
 				if strings.TrimSpace(body.Host) != "" {
+					if !validProviderHost(body.Host) {
+						jsonOut(w, 400, map[string]interface{}{"ok": false, "error": "enter your real provider SIP host (not an example)"})
+						return
+					}
 					configs[i].SipHost = strings.TrimSpace(body.Host)
 				}
 				if strings.TrimSpace(body.User) != "" {
@@ -416,14 +460,28 @@ func (p *panelServer) trunkAction(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, 200, map[string]interface{}{"ok": true})
 		return
 	}
+	if len(parts) == 2 && parts[1] == "reveal-pass" && r.Method == "POST" {
+		// Authenticated admin + CSRF header enforced by p.auth wrapper.
+		for _, c := range configs {
+			if c.ID == id {
+				log.Printf("AUDIT admin revealed SIP password for trunk %s@%s", c.SipUser, c.SipHost)
+				jsonOut(w, 200, map[string]interface{}{"ok": true, "sip_pass": c.SipPass})
+				return
+			}
+		}
+		jsonOut(w, 404, map[string]interface{}{"ok": false, "error": "trunk not found"})
+		return
+	}
 	if len(parts) == 2 && parts[1] == "api" && r.Method == "POST" {
 		var body struct {
 			ApiUser string `json:"api_user"`
 			ApiPass string `json:"api_pass"`
+			ApiBase string `json:"api_base"`
 		}
 		json.NewDecoder(r.Body).Decode(&body)
 		for i := range configs {
 			if configs[i].ID == id {
+				configs[i].ApiBase = strings.TrimSpace(body.ApiBase)
 				configs[i].ApiUser = strings.TrimSpace(body.ApiUser)
 				if body.ApiPass != "" {
 					configs[i].ApiPass = body.ApiPass
@@ -445,7 +503,7 @@ func (p *panelServer) trunkAction(w http.ResponseWriter, r *http.Request) {
 						"error": "balance API credentials are not set for this trunk"})
 					return
 				}
-				bal, err := refreshTrunkBalance(c.ApiUser, c.ApiPass)
+				bal, err := refreshTrunkBalanceFor(c.SipHost, c.ApiBase, c.ApiUser, c.ApiPass)
 				if err != nil {
 					jsonOut(w, 502, map[string]interface{}{"ok": false,
 						"error": "balance check failed: " + err.Error()})
@@ -468,23 +526,34 @@ func (p *panelServer) trunkAction(w http.ResponseWriter, r *http.Request) {
 func (p *panelServer) settings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" {
 		var body struct {
-			BalanceCode string `json:"balance_code"`
+			BalanceCode  string `json:"balance_code"`
+			ProviderHost string `json:"provider_host"`
 		}
 		json.NewDecoder(r.Body).Decode(&body)
-		code := strings.TrimSpace(body.BalanceCode)
-		valid := len(code) >= 2 && len(code) <= 8
-		for _, c := range code {
-			if c < '0' || c > '9' {
-				valid = false
+		if strings.TrimSpace(body.ProviderHost) != "" {
+			if !validProviderHost(body.ProviderHost) {
+				jsonOut(w, 400, map[string]interface{}{"ok": false, "error": "enter your real provider host (not an example)"})
+				return
 			}
+			p.srv.saveProviderHost(strings.TrimSpace(body.ProviderHost))
+			go pushProviderConfig(p.srv.providerHost(), "")
 		}
-		if !valid {
-			jsonOut(w, 400, map[string]interface{}{"ok": false, "error": "balance code must be 2-8 digits"})
-			return
+		code := strings.TrimSpace(body.BalanceCode)
+		if code != "" {
+			valid := len(code) >= 2 && len(code) <= 8
+			for _, c := range code {
+				if c < '0' || c > '9' {
+					valid = false
+				}
+			}
+			if !valid {
+				jsonOut(w, 400, map[string]interface{}{"ok": false, "error": "balance code must be 2-8 digits"})
+				return
+			}
+			p.srv.saveBalanceCode(code)
 		}
-		p.srv.saveBalanceCode(code)
 	}
-	jsonOut(w, 200, map[string]interface{}{"ok": true, "balance_code": p.srv.balanceCode(), "admin_username": p.adminUsername()})
+	jsonOut(w, 200, map[string]interface{}{"ok": true, "balance_code": p.srv.balanceCode(), "provider_host": p.srv.providerHost(), "admin_username": p.adminUsername()})
 }
 
 func (s *Server) saveUsersFile(users map[string]GwUser) {
@@ -649,6 +718,16 @@ func (p *panelServer) index(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *panelServer) logs(w http.ResponseWriter, r *http.Request) {
+	if lines := panelLogRing.Lines(); len(lines) > 0 {
+		if len(lines) > 200 {
+			lines = lines[len(lines)-200:]
+		}
+		for i := range lines {
+			lines[i] = redactLogLine(lines[i])
+		}
+		jsonOut(w, 200, map[string]interface{}{"ok": true, "lines": lines})
+		return
+	}
 	path := filepath.Join(filepath.Dir(p.srv.cfg.TrunksFile), "..", "engine.log")
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -700,4 +779,30 @@ func redactLogLine(line string) string {
 		line = r.re.ReplaceAllString(line, r.repl)
 	}
 	return line
+}
+
+// networkOf maps a BD destination prefix to its operator name (Semux CDR style).
+func networkOf(dest string) string {
+	d := dest
+	for _, p := range []string{"+880", "880"} {
+		if len(d) > len(p) && d[:len(p)] == p {
+			d = "0" + d[len(p):]
+			break
+		}
+	}
+	if len(d) >= 3 {
+		switch d[:3] {
+		case "013", "017":
+			return "Grameenphone"
+		case "014", "019":
+			return "Banglalink"
+		case "016", "018":
+			return "Robi/Airtel"
+		case "015":
+			return "Teletalk"
+		case "096":
+			return "IPTSP"
+		}
+	}
+	return "Other"
 }
